@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>Jarvis</string>
+	<key>CFBundleDisplayName</key>
+	<string>Jarvis</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.jarvis.app</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleExecutable</key>
+	<string>Jarvis</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Jarvis lee tus Recordatorios para mostrarte tus tareas del día. Solo lectura.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Jarvis lee tu calendario para saber cuándo estás libre y armar el plan del día. Solo lectura.</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>Jarvis lee tu calendario para saber cuándo estás libre y armar el plan del día. Solo lectura.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Jarvis usa el micrófono solo cuando pulsas el botón de hablar. El audio se procesa dentro de tu Mac.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Jarvis convierte tu voz en texto con el dictado de tu Mac, sin enviarla a internet.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Jarvis lee tus Recordatorios para mostrarte tus tareas del día. Solo lectura.</string>
+</dict>
+</plist>
