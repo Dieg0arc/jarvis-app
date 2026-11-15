@@ -1,38 +1,5 @@
 import SwiftUI
 
-@main
-struct JarvisApp: App {
-    init() {
-        // Solo para pruebas: JARVIS_SELFTEST=1 ejecuta la autoprueba de escritura y sale.
-        // JARVIS_SELFTEST=chat prueba la comprensión de órdenes (sin escribir nada).
-        let mode = ProcessInfo.processInfo.environment["JARVIS_SELFTEST"]
-        if mode == "1" || mode == "chat" || mode == "briefing" || mode == "calendar" || mode == "voice" || mode == "listen" {
-            setvbuf(stdout, nil, _IONBF, 0)   // que la salida de las pruebas se vea al instante
-            Task { @MainActor in
-                switch mode {
-                case "chat": await ChatTest.run()
-                case "briefing": await ChatTest.briefing()
-                case "calendar": await ChatTest.calendarCheck()
-                case "voice": await ChatTest.voiceCheck()
-                case "listen": await ChatTest.listenLive()
-                default: await SelfTest.run()
-                }
-                fflush(stdout)
-                exit(0)
-            }
-        }
-    }
-
-    var body: some Scene {
-        WindowGroup("Jarvis") {
-            ContentView()
-                .frame(minWidth: 1040, minHeight: 700)
-        }
-        .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 1280, height: 860)
-    }
-}
-
 /// Solo para pruebas: JARVIS_SNAPSHOT=/ruta/captura.png guarda una imagen de la ventana y cierra la app.
 @MainActor
 enum Snapshot {
@@ -77,16 +44,5 @@ enum Snapshot {
             fflush(stdout)
             exit(0)
         }
-    }
-}
-
-/// Reloj de la app. Solo para pruebas: JARVIS_FAKE_NOW="08:12" simula esa hora de hoy.
-enum Clock {
-    static var now: Date {
-        guard let raw = ProcessInfo.processInfo.environment["JARVIS_FAKE_NOW"] else { return Date() }
-        let parts = raw.split(separator: ":").compactMap { Int($0) }
-        guard parts.count == 2,
-              let d = Calendar.current.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: Date()) else { return Date() }
-        return d
     }
 }

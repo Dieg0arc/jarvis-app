@@ -1,0 +1,114 @@
+import AppKit
+import AVFoundation
+import Foundation
+import Speech
+
+extension VoiceService {
+    // MARK: Voz de Jarvis (XTTS v2: timbre de la película hablando español, local)
+
+    static let xttsPort = 5005
+    static var xttsPython: URL { piperDir.appendingPathComponent("xtts/bin/python") }
+    static var xttsScript: URL { piperDir.appendingPathComponent("xtts_server.py") }
+    static var xttsAvailable: Bool {
+        let fm = FileManager.default
+        return fm.isExecutableFile(atPath: xttsPython.path) && fm.fileExists(atPath: xttsScript.path)
+            && fm.fileExists(atPath: piperDir.appendingPathComponent("ref/jarvis_ref.wav").path)
+    }
+
+    static func xttsURL(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(xttsPort)\(path)")! }
+
+    func xttsHealthy() async -> Bool {
+        var req = URLRequest(url: Self.xttsURL("/health"))
+        req.timeoutInterval = 2
+        guard let (_, resp) = try? await URLSession.shared.data(for: req) else { return false }
+        return (resp as? HTTPURLResponse)?.statusCode == 200
+    }
+
+    /// Enciende el servidor de voz en segundo plano (tarda ~20 s en cargar; mientras tanto habla Piper).
+    func startXTTS() {
+        guard Self.xttsAvailable else { NSLog("Jarvis: XTTS no instalado"); return }
+        Task { [weak self] in
+            guard let self else { return }
+            if await !self.xttsHealthy() {
+                let proc = Process()
+                proc.executableURL = Self.xttsPython
+                proc.arguments = [Self.xttsScript.path, String(Self.xttsPort)]
+                proc.currentDirectoryURL = Self.piperDir
+                proc.standardOutput = FileHandle.nullDevice
+                proc.standardError = FileHandle.nullDevice
+                proc.qualityOfService = .utility
+                do { try proc.run() } catch { NSLog("Jarvis: no pude encender la voz XTTS: \(error)"); return }
+                self.xttsProcess = proc
+                NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak proc] _ in
+                    proc?.terminate()
+                }
+            }
+            for _ in 0..<120 {
+                if await self.xttsHealthy() { self.xttsReady = true; return }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+
+    func xttsSynthesize(_ text: String) async -> URL? {
+        guard xttsReady else { return nil }
+        var req = URLRequest(url: Self.xttsURL("/say"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 60
+        req.httpBody = try? JSONSerialization.data(withJSONObject: ["text": text])
+        let started = Date()
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200, data.count > 1000 else {
+            // Si el servidor de voz se cerró (por ejemplo por la red de seguridad de memoria), se vuelve a encender.
+            if await !xttsHealthy() { xttsReady = false; startXTTS() }
+            return nil
+        }
+        Perf.log("voz-xtts", started, "letras=\(text.count)")
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent("jarvis-voz-\(UUID().uuidString).wav")
+        guard (try? data.write(to: out)) != nil else { return nil }
+        return out
+    }
+
+    /// Voz de Jarvis si ya cargó; si no, Piper.
+    func synthesize(_ text: String) async -> URL? {
+        if let u = await xttsSynthesize(text) { return u }
+        return await piperSynthesize(text)
+    }
+
+    /// Parte el texto en frases para empezar a hablar con la primera mientras se prepara la siguiente.
+    static func chunks(_ text: String) -> [String] {
+        var out: [String] = []
+        var cur = ""
+        for ch in text {
+            cur.append(ch)
+            // Pedazos cortos: el primero se oye antes y cada uno se prepara más rápido.
+            if (".?!:;".contains(ch) && cur.count >= 25) || (ch == "," && cur.count >= 45) || (ch == " " && cur.count >= 90) {
+                out.append(cur.trimmingCharacters(in: .whitespaces)); cur = ""
+            }
+        }
+        let rest = cur.trimmingCharacters(in: .whitespaces)
+        if !rest.isEmpty {
+            if rest.count < 25, let last = out.popLast() { out.append(last + " " + rest) } else { out.append(rest) }
+        }
+        return out.isEmpty ? [text] : out
+    }
+
+    /// Reproduce un archivo y espera a que termine (o a que lo cortes).
+    func play(_ url: URL) async {
+        guard let p = try? AVAudioPlayer(contentsOf: url) else { return }
+        p.delegate = self
+        player = p
+        await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
+            playCont = cont
+            if !p.play() { playCont = nil; cont.resume() }
+        }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    func endPlayback() {
+        player = nil
+        let c = playCont
+        playCont = nil
+        c?.resume()
+    }
+}
