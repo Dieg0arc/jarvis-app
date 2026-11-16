@@ -1,6 +1,15 @@
 # Jarvis · hoja de estado
 
-Última actualización: 15 de noviembre de 2026. Léela primero si abres un chat nuevo.
+Última actualización: 16 de noviembre de 2026 (mañana). **Léela primero si abres un chat nuevo.**
+
+## Estado de un vistazo (16-nov-2026)
+- **Dónde está todo:** app en `~/Projects/jarvis-app` (rama **`main`**, respaldada en el repo **privado** `Dieg0arc/jarvis-app` en GitHub; antes `ultron-voz`, ya fusionada). Datos y voz en `~/Projects/openjarvis-local` (otro repo, respaldado en el privado `Dieg0arc/jarvis-local`; lo privado de Diego —`vida.json`, `routine.json`, `data/`, `vault/`, `voice/`— sigue fuera de git y NO se sube). Instalada en `~/Applications/Jarvis.app`, firmada con el certificado local **«Jarvis Local»** (así macOS no repite permisos).
+- **Qué hace hoy:** tareas con tarjeta de confirmación (Recordatorios), agenda/calendario, charla con modelo local (Ollama `qwen3.5:4b-q4_K_M`), voz de Ultron (Álvaro), rutina hablada, **libreta personal** (cobros de suscripciones con aviso hoy y 2 días antes, clases y gimnasio leídos del CALENDARIO, solo las materias de la lista cuentan como clase), **universidad** («ejecuta universidad» y apertura automática al detectar clase → Moodle + Q10 + GitHub), **novedades de IA y gym** (titulares reales de páginas públicas en español).
+- **Cómo se comporta al abrir:** NO habla solo (Diego puede estar en reunión): escribe en el chat su día, tareas, cobros próximos, clases y gimnasio de hoy. La rutina hablada arranca cuando ÉL toca el cerebro: saludo → día y tareas → playlist → «¿con qué comenzamos? Le sugiero X» → si dice «no» o no contesta: «¿quiere las novedades de IA o del gym?».
+- **Archivos privados (fuera de git, chmod 600):** `openjarvis-local/vida.json` (cobros, materias, clases, gimnasio), `routine.json` (enlaces: spotify, github, moodle, q10, browser), `data/`, `vault/`, `voice/`.
+- **Pruebas:** `./tools/test.sh` (151 pasan) y `JARVIS_SELFTEST=conversacion JARVIS_SIN_ABRIR=1 .build/debug/Jarvis` (conversación real, con internet y el modelo; pasa TODO BIEN).
+- **Cómo trabajar con Diego:** habla español, de «tú»; corto, sin tecnicismos, analogía simple primero; **hazle preguntas y espera su respuesta antes de construir algo nuevo**; no cerrar su Jarvis con `pkill -f` (solo por PID exacto o `./install.sh`); nunca borrar tareas; datos personales son privados; commit solo cuando él lo pide («guarda todo»). Un hook (GateGuard) exige exponer hechos antes de crear/editar archivos y antes de comandos destructivos.
+- **Qué sigue:** ver la sección «Pendiente» más abajo.
 
 ## Qué es
 App nativa de Mac (SwiftUI) que hace de asistente personal: módulos Inicio, Tareas, Agenda y Charla, con voz.
@@ -13,9 +22,11 @@ Piensa en una casa: cada cuarto tiene una función, y hay **una pared gruesa** q
 Package.swift
 ├─ Sources/JarvisCore/      ← LA PARED: lógica pura, solo conoce Foundation (sin pantallas, voz ni Recordatorios)
 │   ├─ Modelos/             tarea, propuesta, mensaje, evento
-│   ├─ Ordenes/             entender órdenes: Intent, DayWords («el lunes»), ListChoice, ActionParser, Prompts, TaskParser
+│   ├─ Ordenes/             entender órdenes: Router (decide qué hacer), Intent, DayWords, ListChoice, ActionParser, Prompts, TaskParser
 │   ├─ Resumen/             resumen del día y huecos libres
-│   ├─ Charla/              instrucciones del modelo para la charla libre
+│   ├─ Charla/              ChatPrompt, QuickAnswers, SmallTalk, LifeAnswers (cobros/clases/gym), News (novedades IA/gym)
+│   ├─ Vida/                LifeBook: cobros, clases, gimnasio, «el calendario manda»
+│   ├─ Voz/                 MorningRoutine (guion de la rutina hablada) y Phrases (frases fijas)
 │   └─ Texto/               fechas en español, mensajes de error claros
 ├─ Sources/Jarvis/          ← LA APP (usa el Core)
 │   ├─ App/                 arranque, reloj de pruebas, capturas
@@ -33,8 +44,10 @@ Datos y voz viven aparte, en `~/Projects/openjarvis-local` (otro repositorio git
 | Qué | Comando |
 |---|---|
 | Compilar la app | `./build.sh` (genera `Jarvis.app` aquí) |
-| Instalarla | `./install.sh` (la copia a `~/Applications`) |
-| Pruebas automáticas (108) | `./tools/test.sh` |
+| Instalarla | `./install.sh` (la copia a `~/Applications`, firma con «Jarvis Local», **cierra y reabre Jarvis**) |
+| Crear el certificado de firma (una vez) | `./tools/crear-firma.sh` |
+| Conversación real de punta a punta (sin abrir nada) | `JARVIS_SELFTEST=conversacion JARVIS_SIN_ABRIR=1 .build/debug/Jarvis` (con `JARVIS_FAKE_NOW="17:45"` simula la hora) |
+| Pruebas automáticas (151) | `./tools/test.sh` |
 | Prueba de escritura | `JARVIS_SELFTEST=1 .build/debug/Jarvis` |
 | Prueba de comprensión (20 frases, usa el modelo) | `JARVIS_SELFTEST=chat .build/debug/Jarvis` |
 | Generar/revisar el audio de las frases de Ultron (única vez que usa internet) | `JARVIS_SELFTEST=frases .build/debug/Jarvis` |
@@ -57,14 +70,34 @@ Las pruebas de escritura crean una tarea «ZZ…» en la lista **`Jarvis-pruebas
 - Si el modelo no está instalado en Ollama, el mensaje ahora lo dice (antes: «el modelo respondió con un error»).
 - Código muerto eliminado (`NeuralLinks`, `markVoice`). La prueba de comprensión ya no compara un modelo (`9b`) que no está instalado.
 
-## Pendiente (por orden de importancia)
-1. ~~Memoria~~ **Resuelto el 15-nov-2026:** el modelo ahora es `qwen3.5:4b-q4_K_M` (3,2 GB cargado; el anterior `qwen3.5:4b` ocupaba 12,6 GB). Misma comprensión (20/20); cada petición tarda ~2,5 s en vez de ~0,7 s. Swap: de 14,2 GB a 4,3 GB. El modelo anterior sigue instalado: para volver, cambiar `default_model` en `~/Projects/openjarvis-local/data/config.toml`, `Config.defaultModel` y reiniciar el contenedor (`docker restart jarvis-local-jarvis-1`). **Docker NO era el problema:** el contenedor de Jarvis usa 126 MiB y la VM de Docker ~400 MB reales.
-2. **Verificar visualmente** Inicio/Tareas/Charla con la app nueva (la pantalla estaba bloqueada al probar). Instalar con `./install.sh` y abrir.
-3. Probar tú la voz de Fish (cómo suena) y que te escuche con tu micrófono.
-4. Licencias antes de cobrar: motor de voz XTTS (CPML, solo no comercial) y términos de Fish Audio.
-5. Aún grandes: `OrbView` (200), `AgendaPanel` (242), `ChatTest` (396), `JarvisClient` (192). Ninguno urgente.
+## Pendiente (por orden de importancia) — actualizado 16-nov-2026
+**A. Lo que solo Diego puede comprobar**
+1. Que macOS ya NO pida permisos al reabrir (firma fija); la primera vez con el certificado nuevo los pide por última vez.
+2. La apertura automática de clase EN VIVO: hoy lunes 16 tiene Electiva II a las 12:30 (debería avisar por chat y abrir Moodle, Q10 y GitHub desde las 12:20). Ojo: sus pruebas con eventos cayeron en otras semanas (30 y 23 de nov), no hoy.
+3. La rutina hablada al tocar el cerebro (que le entienda por micrófono, cómo suena la voz de Ultron, el permiso de dictado = estado 0 pendiente), Spotify (permiso de Automatización) y que Brave abra los enlaces.
+4. Ver la pantalla de Tareas dibujada con la app nueva.
 
-## Voz y lógica de Ultron (rama `ultron-voz`, sin fusionar a `main` todavía)
+**B. Lo que Diego pidió y falta construir (hacerle preguntas ANTES, una a la vez)**
+1. **El carro** (Chevrolet Tracker LT 2014, ~160.000 km): recordar SOAT, tecnomecánica, impuesto, cambio de aceite. Faltan fechas de vencimiento, último cambio de aceite y kilometraje. Natural: otra sección de `vida.json` + `LifeBook` (como los cobros).
+2. **Mantenerlo enfocado en sus proyectos** («a veces me pierdo»): faltan sus proyectos actuales y cómo quiere que lo ayude (¿pregunta a media mañana «¿en qué vas?»?).
+3. Preguntas sueltas sin responder: ¿«Liderazgo Tecnológico» (lunes 12:30, en su calendario) es una materia? ¿El «16 de junio» es su cumpleaños o fin de semestre?
+
+**C. Mejoras pequeñas posibles**
+- Novedades de gym: Vitónica mezcla salud/alimentación; si molesta, filtrar solo «entrenamiento».
+- A la 1 am saluda «Buenos días» (debería ser «Buenas noches» de 0:00 a 5:00).
+- «¿Cuándo estoy libre?» solo busca entre 8:00 y 21:00 (a propósito).
+- Si pasa mucho tiempo reabriendo Jarvis, la rutina hablada vuelve a preguntar por la playlist cada vez (una vez por apertura).
+
+**D. Técnico**
+- **Respaldo:** no hay remoto; proponer un repositorio PRIVADO en su GitHub (los commits son solo locales).
+- Limpiar código muerto: `RouterPrompt`, uso de `Intent.isCommand`. (`ultron-voz` ya se pasó a `main` el 16-nov-2026.)
+- Licencias antes de cobrar: XTTS (CPML, solo no comercial) y edge-tts (no oficial). Ultron (`~/jarvis`) no corre ni se enciende solo; NO correr ambos (pelean por el micrófono).
+- Archivos aún grandes: `OrbView`, `AgendaPanel`, `ChatTest`, `JarvisClient`.
+- Decisiones aplicadas por recomendación, sin confirmar: «tengo que…» pregunta si anotarlo; música solo reproducir la playlist; control de voz («cállate», «apaga el micrófono») incluido.
+
+**Resuelto (referencia):** memoria del modelo (cambio a `qwen3.5:4b-q4_K_M`, 3,2 GB; el anterior sigue instalado; para volver: `default_model` en `openjarvis-local/data/config.toml`, `Config.defaultModel` y `docker restart jarvis-local-jarvis-1`). Docker NO era el problema.
+
+## Voz y lógica de Ultron (hecha en la rama `ultron-voz`, ya fusionada a `main`)
 **Decisión de Diego (15-nov-2026):** Jarvis habla con la voz REAL de Ultron (Álvaro, `es-ES-AlvaroNeural`) para TODO, incluido lo que
 lleva sus tareas y su agenda. Eso significa que ese **texto viaja a Microsoft** (`edge-tts`, servicio no oficial). El clon local
 sonaba «feo» y distinto. Se le advirtió dos veces y lo pidió sin reservas.
@@ -111,7 +144,7 @@ la rutina completa con tus datos), `JARVIS_SELFTEST=dia` (muestra lo que te dir�
 `JARVIS_VOZ_PEDIR_PERMISO=1 JARVIS_SELFTEST=voz` abriendo la app con `open -n` (desde la terminal macOS la cierra); (2) que le
 entienda por micrófono; (3) permiso de Automatización de Spotify y que Brave abra los enlaces; (4) la lista de Tareas dibujada;
 (5) cómo suena de verdad. Ojo: la app va firmada «ad-hoc»: cada reinstalación puede volver a pedir permisos.
-**Para probarla:** `git switch ultron-voz && ./build.sh && ./install.sh` (reemplaza la app instalada; cerrarla antes).
+**Para probarla:** `git switch main && ./build.sh && ./install.sh` (reemplaza la app instalada; cerrarla antes).
 
 ## Libreta personal: cobros, universidad y gimnasio (16-nov-2026)
 Datos en **`~/Projects/openjarvis-local/vida.json`** (chmod 600, ignorado por git; solo se LEE). Lógica pura en `Sources/JarvisCore/Vida/LifeBook.swift`
