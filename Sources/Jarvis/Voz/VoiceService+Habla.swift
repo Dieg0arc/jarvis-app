@@ -135,7 +135,7 @@ extension VoiceService {
             guard !Task.isCancelled, let self, self.active, !self.synth.isSpeaking, self.player == nil, !self.speaking else { return }
             self.muted = false
             self.shared.set(muted: false)
-            if self.awake { self.awakeUntil = Date().addingTimeInterval(15) }
+            if self.awake { self.awakeUntil = Date().addingTimeInterval(Wake.conversationWindow) }
             self.startSegment()
         }
     }

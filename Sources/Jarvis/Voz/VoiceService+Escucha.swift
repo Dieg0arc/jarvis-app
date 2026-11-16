@@ -88,8 +88,8 @@ extension VoiceService {
         let now = Date()
         let silent = now.timeIntervalSince(shared.lastVoice)
         let stale = now.timeIntervalSince(lastChange)
-        // Terminaste si hay ~2 s de silencio (o, con ruido de fondo, 4 s sin palabras nuevas).
-        if silent > 2.0 || stale > 4.0 { finishUtterance(text) }
+        // Terminaste si hay un silencio corto (o, con ruido de fondo, un rato sin palabras nuevas). Tiempos en `Wake`.
+        if silent > Wake.endOfSpeechSilence || stale > Wake.staleText { finishUtterance(text) }
     }
 
     func finishUtterance(_ text: String) {
@@ -97,30 +97,40 @@ extension VoiceService {
         hearing = false
         endSegment()
         let wake = Self.parseWake(text)
+        // Lo que de verdad pediste (sin la palabra «Jarvis», si la dijiste).
+        let said = wake.called ? wake.command : text
 
-        if wake.called && !wake.command.isEmpty {
+        if awake || wake.called, Wake.closesConversation(said) {
+            // «Eso es todo»: se cierra la conversación sin hacer nada más.
             awake = false
+            onEvent?("cierre")
+            restartSegment(after: 0.2)
+        } else if wake.called && !wake.command.isEmpty {
             onEvent?("orden: \(wake.command)")
             deliver(wake.command)
         } else if wake.called {
             // Solo dijo «Jarvis»: contesta y espera la orden.
             awake = true
-            awakeUntil = Date().addingTimeInterval(15)
+            awakeUntil = Date().addingTimeInterval(Wake.conversationWindow)
             onEvent?("despierto")
             say([.phrase(Phrases.wake)])
             if !speaking { restartSegment(after: 0.2) }
         } else if awake {
-            awake = false
+            // La conversación sigue abierta: no hace falta decir «Jarvis» otra vez.
             onEvent?("orden: \(text)")
             deliver(text)
         } else {
             onEvent?("ignorado: \(text)")
-            showIgnored("No era para mí: «\(text)». Empieza con «Jarvis».")
+            showIgnored("No era para mí: «\(text)». Di «Jarvis» al empezar o al terminar.")
             restartSegment(after: 0.2)
         }
     }
 
     func deliver(_ command: String) {
+        // Conversación fluida: mientras Jarvis piensa y contesta sigues «despierto». Al terminar de hablar,
+        // `resumeListening` renueva la ventana (`Wake.conversationWindow`); si calla, se cierra sola.
+        awake = true
+        awakeUntil = Date().addingTimeInterval(Wake.thinkingGrace)
         restartSegment(after: 0.2)
         onFinal?(command)
     }

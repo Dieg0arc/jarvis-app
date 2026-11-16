@@ -174,3 +174,11 @@ Ajuste (16-nov): Jarvis PREGUNTA SOLO «¿quiere las novedades de IA o del gym?�
 
 ### Orden de la rutina hablada (16-nov-2026, a pedido de Diego)
 Al abrir Jarvis NO habla solo (puede estar en una reunión): solo escribe tu día y tareas en el chat (+ clases/gimnasio/cobros). La rutina hablada arranca cuando TÚ tocas el cerebro (primera vez desde que abriste la app; `startSpokenDayWhenListening`, `spokenDayDone`): saludo → tu día y tareas → playlist → «¿con qué comenzamos? Le sugiero X» (sí → te ayuda con eso y termina). Solo si dices «no» o no contestas: «¿quiere las novedades de IA o del gym?» (IA / gym / no). Se quitó la pregunta de novedades del chat al abrir. «Dime una noticia…» por chat sigue funcionando. 151 pruebas.
+
+### Voz · Fase 1: conversación fluida (16-nov-2026)
+Pedido de Diego: que no tenga que decir «Jarvis» en cada frase y que lo entienda mejor. Lógica pura en `JarvisCore/Voz/Wake.swift` (con `Tests/JarvisCoreTests/WakeTests.swift`, 158 pruebas en total); `VoiceService+PalabraJarvis.swift` solo reenvía.
+- **Modo conversación:** después de una orden por voz Jarvis queda atento (`Wake.thinkingGrace` 30 s mientras piensa; al terminar de hablar se renueva `Wake.conversationWindow` 20 s). Dentro de esa ventana no hace falta decir «Jarvis». Se cierra sola por silencio o con «eso es todo», «nada más», «ya está»…
+- **«Jarvis» al inicio O al final** de la frase («voy a trabajar en Fingest, Jarvis»). En medio de una frase no cuenta.
+- **Menos espera:** termina tu frase con 1,5 s de silencio (antes 2,0) o 3,5 s sin palabras nuevas con ruido de fondo (antes 4,0).
+- **Sin verificar con la voz real** (necesita a Diego y el micrófono): que la ventana de 20 s se sienta bien, que no cierre frases a medias con 1,5 s, y que un ruido suelto dentro de la ventana no mande órdenes raras.
+- **Falta (Fase 1):** poder interrumpirlo mientras habla (cancelación de eco de macOS; toca la entrada de audio, hay que probarlo con Diego). **Fases siguientes:** vocabulario propio + medir el dictado con frases de Diego (2), arranque al iniciar sesión y modo reunión (3), y el gestor de proyectos que se enseña hablando.
