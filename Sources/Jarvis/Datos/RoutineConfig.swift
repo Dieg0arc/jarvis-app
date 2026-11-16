@@ -5,13 +5,13 @@ import JarvisCore
 /// no en el código. Solo se abre lo que esté en la lista cerrada `RoutineLink`, y solo si la dirección tiene un
 /// formato válido: nada de lo que se diga en voz alta decide qué se abre.
 ///
-/// routine.json:  { "spotify": "spotify:playlist:XXXX", "meet": "https://…", "webture": "https://…",
-///                  "github": "https://…", "browser": "Brave Browser" }
+/// routine.json:  { "spotify": "spotify:playlist:XXXX",
+///                  "github": "https://…", "moodle": "https://…", "q10": "https://…", "browser": "Brave Browser" }
 struct RoutineConfig {
     var spotify: String?
-    var meet: String?
-    var webture: String?
     var github: String?
+    var moodle: String?
+    var q10: String?
     var browser: String?
 
     static var file: URL { Config.projectDir.appendingPathComponent("routine.json") }
@@ -19,8 +19,8 @@ struct RoutineConfig {
     static func load() -> RoutineConfig {
         guard let data = try? Data(contentsOf: file),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return RoutineConfig() }
-        return RoutineConfig(spotify: obj["spotify"], meet: obj["meet"], webture: obj["webture"],
-                             github: obj["github"], browser: obj["browser"])
+        return RoutineConfig(spotify: obj["spotify"], 
+                             github: obj["github"], moodle: obj["moodle"], q10: obj["q10"], browser: obj["browser"])
     }
 
     // MARK: Validación
@@ -60,9 +60,9 @@ struct RoutineConfig {
             p.standardOutput = FileHandle.nullDevice
             p.standardError = FileHandle.nullDevice
             return (try? p.run()) != nil
-        case .meet: return openWeb(meet)
-        case .webture: return openWeb(webture)
         case .github: return openWeb(github)
+        case .moodle: return openWeb(moodle)
+        case .q10: return openWeb(q10)
         }
     }
 

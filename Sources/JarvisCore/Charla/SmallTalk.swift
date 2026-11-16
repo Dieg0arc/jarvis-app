@@ -35,7 +35,8 @@ public enum SmallTalk {
 
     public static let capabilitiesText =
         "Puedo manejar sus tareas: anotarlas cuando me lo pida, marcarlas como hechas y cambiarlas, siempre con su clic. "
-        + "Le cuento su día y su agenda, le digo cuál es su tarea más urgente, reproduzco su playlist y abro su trabajo o sus páginas."
+        + "Le cuento su día y su agenda, le digo cuál es su tarea más urgente, reproduzco su playlist y abro su universidad: Moodle, Q10 y GitHub. "
+        + "También le recuerdo sus cobros y le cuento sus clases y su gimnasio."
 
     public static func answer(_ text: String, now: Date, tasks: [TaskItem]) -> String? {
         guard let k = kind(text) else { return nil }

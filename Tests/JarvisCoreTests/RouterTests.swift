@@ -21,16 +21,17 @@ struct RouterTests {
         }
     }
 
-    @Test("trabajo y páginas")
-    func trabajoYPaginas() {
-        for q in ["empecemos con trabajo", "abre trabajo", "abre el trabajo", "vamos a trabajar", "comencemos con el trabajo"] {
-            guard case .ultron(let l, _) = ruta(q) else { Issue.record("«\(q)» debía abrir el trabajo"); continue }
-            #expect(l == [.meet], "«\(q)»")
+    @Test("«trabajo» y «páginas» ya no abren nada (Diego las quitó)")
+    func trabajoYPaginasYaNo() {
+        for q in ["empecemos con trabajo", "abre trabajo", "vamos a trabajar", "abre las páginas", "empecemos con campañas web", "abre webture"] {
+            if case .ultron = ruta(q) { Issue.record("«\(q)» ya no debe abrir nada") }
         }
-        for q in ["abre las páginas", "empecemos con páginas", "abre campañas web", "empecemos con las campañas web", "abre webture", "abre github"] {
-            guard case .ultron(let l, _) = ruta(q) else { Issue.record("«\(q)» debía abrir las páginas"); continue }
-            #expect(l == [.webture, .github], "«\(q)»")
-        }
+    }
+
+    @Test("«abre github» abre solo GitHub")
+    func github() {
+        guard case .ultron(let l, _) = ruta("abre github") else { Issue.record("debía abrir GitHub"); return }
+        #expect(l == [.github])
     }
 
     @Test("hablar de trabajar no abre nada")
@@ -214,7 +215,7 @@ struct SmallTalkTests {
     @Test("dice qué puede hacer (y solo eso)")
     func capacidades() {
         let s = SmallTalk.answer("qué puedes hacer", now: ahora, tasks: []) ?? ""
-        #expect(s.contains("tareas") && s.contains("playlist") && s.contains("trabajo") && s.contains("páginas"))
+        #expect(s.contains("tareas") && s.contains("playlist") && s.contains("universidad"))
     }
 
     @Test("gracias y adiós")

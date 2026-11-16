@@ -19,6 +19,10 @@ public enum Router {
         case control(Control)
         /// Una función de Ultron: abre esto y dile esto al usuario.
         case ultron([RoutineLink], reply: String)
+        /// Novedades de IA o de gym (de páginas públicas).
+        case news(NewsKind)
+        /// Pidió novedades sin decir de qué: se le pregunta «¿de IA o del gym?».
+        case newsAsk
         /// Algo que Jarvis todavía no sabe hacer.
         case cantDo
         /// Crear una tarea (lo pidió explícito). `hasTitle` es falso si no dijo cuál.
@@ -76,7 +80,7 @@ public enum Router {
     private static let musicWords = ["playlist", "musica", "cancion", "canciones", "spotify", "volumen"]
 
     public static let cantDoMessage =
-        "Eso todavía no puedo hacerlo, señor. Puedo manejar sus tareas, contarle su día, reproducir su playlist y abrir su trabajo o sus páginas."
+        "Eso todavía no puedo hacerlo, señor. Puedo manejar sus tareas, contarle su día, reproducir su playlist y abrir su universidad (Moodle, Q10 y GitHub) y contarle novedades de IA o del gym."
 
     // MARK: Decidir
 
@@ -99,14 +103,19 @@ public enum Router {
         if has(t, ["musica"]) && wantsMusic && !has(t, ["pausa", "pausar", "siguiente", "sube", "baja", "volumen"]) {
             return .ultron([.playlist], reply: "Enseguida, señor. Reproduciendo su playlist.")
         }
-        let open = "(abre|abrir|abreme|empecemos|empezar|empieza|comencemos|comenzar|comienza|inicia|iniciar|arranca|arrancar)"
-        if matches(t, " \(open) (con )?(el |mi |mis |las |los )?(trabajo) ") || has(t, ["vamos a trabajar"]) {
-            return .ultron([.meet], reply: "Enseguida, señor. Abriendo su trabajo.")
+        let open = "(abre|abrir|abreme|empecemos|empezar|empieza|comencemos|comenzar|comienza|inicia|iniciar|arranca|arrancar|ejecuta|ejecutar|lanza|lanzar)"
+        // La universidad: Moodle, Q10 y GitHub («ejecuta universidad», «empecé mi clase de ética»).
+        if matches(t, " \(open) (con )?(el |mi |la |mis |las |los |a la |a )?(universidad|uni|clase|clases) ")
+            || matches(t, " (empece|comence|inicie|arranque) (mi |la |con mi |con la )?(clase|clases) ") {
+            return .ultron(RoutineLink.university, reply: "Enseguida, señor. Abriendo Moodle, Q10 y GitHub.")
         }
-        if matches(t, " \(open) (con )?(el |mi |mis |las |los |sus )?(paginas|campanas( web)?|webture|github) ")
-            || has(t, ["vamos a las paginas", "vamos con las paginas", "vamos a las campanas"]) {
-            return .ultron([.webture, .github], reply: "Enseguida, señor. Abriendo sus páginas.")
-        }
+        if matches(t, " \(open) (el |mi )?moodle ") { return .ultron([.moodle], reply: "Enseguida, señor. Abriendo Moodle.") }
+        if matches(t, " \(open) (el |mi )?(q10|notas) ") { return .ultron([.q10], reply: "Enseguida, señor. Abriendo Q10.") }
+        if matches(t, " \(open) (el |mi )?github ") { return .ultron([.github], reply: "Enseguida, señor. Abriendo GitHub.") }
+
+        // Novedades de IA o de gym
+        if let kind = News.request(text) { return .news(kind) }
+        if News.needsKind(text) { return .newsAsk }
 
         // 3) Crear una tarea: SOLO si lo pides explícito
         if createCue(t, w) && !isQuestion {

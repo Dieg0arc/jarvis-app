@@ -50,8 +50,6 @@ public enum Phrases {
     ]
     public static let musicPrompt = Phrase("musica", "Señor, ¿quiere que reproduzca su playlist?")
     public static let musicRepeat = Phrase("musica-repite", "¿Reproduzco la playlist? Dígame sí o no.")
-    public static let question = Phrase("pregunta", "Bueno, ¿con qué comenzamos hoy: con trabajo, o quiere hacer páginas?")
-    public static let questionRepeat = Phrase("pregunta-repite", "Perdone, no le entendí. ¿Trabajo, o páginas?")
     public static let cancel = Phrase("cancelar", "Okay, señor.")
     public static let stayHere = Phrase("aqui-estare", "Entendido, señor. Aquí estaré cuando me necesite.")
 
@@ -66,7 +64,7 @@ public enum Phrases {
     ]
 
     public static var all: [Phrase] {
-        [wake, presence, confirmRepeat] + greetings + [musicPrompt, musicRepeat, question, questionRepeat, cancel, stayHere]
+        [wake, presence, confirmRepeat] + greetings + [musicPrompt, musicRepeat, cancel, stayHere]
             + ackCommand + ackThinking
     }
 

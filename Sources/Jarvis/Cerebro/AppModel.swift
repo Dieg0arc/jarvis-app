@@ -26,6 +26,12 @@ final class AppModel: ObservableObject {
     /// La rutina de la mañana por voz (ver AppModel+Rutina.swift).
     var routine = MorningRoutine()
     var routineToken = 0
+    /// Jarvis preguntó «¿novedades de IA o del gym?» y espera que le contestes en el chat.
+    var awaitingNewsKind = false
+    /// La rutina hablada (tu día, «¿con qué comenzamos?», novedades) ya se hizo desde que abriste la app.
+    var spokenDayDone = false
+    /// Tu libreta personal: cobros, clases, gimnasio (ver AppModel+Vida.swift). Nil si no hay vida.json.
+    var life: LifeBook?
 
     private var forwarding = Set<AnyCancellable>()
 
@@ -89,6 +95,9 @@ final class AppModel: ObservableObject {
             self.input = text
             self.sendMessage(byVoice: true)
         }
+        life = LifeFile.load()
+        tasks.life = life
+        Task { await watchClasses() }
         tasks.load()
         tasks.refresh()
         tasks.startAutoRefresh()
@@ -109,6 +118,8 @@ final class AppModel: ObservableObject {
             voice.flash("Jarvis está apagado. Espera a que despierte para hablarle.")
             return
         }
+        let wasOn = voice.active
         voice.toggle()
+        if !wasOn { Task { await startSpokenDayWhenListening() } }
     }
 }

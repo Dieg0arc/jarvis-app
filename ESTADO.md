@@ -94,7 +94,7 @@ sonaba «feo» y distinto. Se le advirtió dos veces y lo pidió sin reservas.
 Antes decidía el modelo y casi todo salía «orden»; como solo conocía crear/completar/editar tareas, «reproduce mi playlist» acababa como
 «Crear tarea: Reproducir playlist» y se inventaba fechas. Ahora decide el **`Router`** (reglas en código, `Sources/JarvisCore/Ordenes/Router.swift`):
 rutina en marcha → borrar (se rechaza) → resumen → respuestas directas (`QuickAnswers`) → Router:
-- **«Ya lo hago»** (`ultron`): «reproduce/pon mi playlist», «pon música» → Spotify; «empecemos con/abre trabajo» → Meet; «abre las páginas / campañas web / webture / github» → Webture + GitHub. Sin tarjeta, solo destinos de `routine.json`.
+- **«Ya lo hago»** (`ultron`): «reproduce/pon mi playlist», «pon música» → Spotify; «ejecuta universidad» → Moodle + Q10 + GitHub (`RoutineLink.university`); «abre moodle / q10 / github» por separado. **«Trabajo» (Meet) y «páginas» (Webture) se QUITARON el 16-nov a pedido de Diego.** Sin tarjeta, solo destinos de `routine.json`.
 - **«No puedo hacer eso»** (`cantDo`): abrir otras apps, enviar correos, buscar, pausar música, subir volumen… Lo dice claro y recuerda qué sí puede.
 - **Crear tarea SOLO si lo pides explícito:** «crea/anota/apunta/agrega/registra…», «recuérdame…», «tengo esto pendiente: …». Sin nombre → pregunta «¿Cómo se llama la tarea?». «Tengo que llamar al banco» → pregunta «¿Lo anoto como tarea?». Siempre con tarjeta y clic. La fecha/prioridad/notas solo si las dijiste (el modelo las inventaba).
 - **Completar/editar** («ya terminé…», «marca…», «cambia…»): tarjeta con clic; una orden de editar nunca acaba creando.
@@ -105,10 +105,39 @@ Pendiente de que Diego confirme (se aplicó la recomendación): «campañas web�
 Herramientas: `JARVIS_SELFTEST=sonda` (por qué camino decide cada frase; solo lectura), `JARVIS_SIN_ABRIR=1 JARVIS_SELFTEST=conversacion` (la conversación completa por el mismo `sendMessage` de la ventana, sin abrir nada ni escribir).
 Código muerto por limpiar: `RouterPrompt` (el modelo ya no clasifica), `Intent.isCommand` solo lo usan `QuickAnswers` y pruebas.
 
-**Pruebas:** `./tools/test.sh` (108), `JARVIS_SELFTEST=voz` (AUDIO REAL: frases, Álvaro, respaldo sin internet con `JARVIS_SIN_INTERNET=1`,
+**Pruebas:** `./tools/test.sh` (128), `JARVIS_SELFTEST=voz` (AUDIO REAL: frases, Álvaro, respaldo sin internet con `JARVIS_SIN_INTERNET=1`,
 la rutina completa con tus datos), `JARVIS_SELFTEST=dia` (muestra lo que te diría ahora, solo lectura), `frases`, `ui`.
 **Sin verificar (necesita a Diego):** (1) **permiso de dictado pendiente** (estado 0): concederlo con la pantalla desbloqueada,
 `JARVIS_VOZ_PEDIR_PERMISO=1 JARVIS_SELFTEST=voz` abriendo la app con `open -n` (desde la terminal macOS la cierra); (2) que le
 entienda por micrófono; (3) permiso de Automatización de Spotify y que Brave abra los enlaces; (4) la lista de Tareas dibujada;
 (5) cómo suena de verdad. Ojo: la app va firmada «ad-hoc»: cada reinstalación puede volver a pedir permisos.
 **Para probarla:** `git switch ultron-voz && ./build.sh && ./install.sh` (reemplaza la app instalada; cerrarla antes).
+
+## Libreta personal: cobros, universidad y gimnasio (16-nov-2026)
+Datos en **`~/Projects/openjarvis-local/vida.json`** (chmod 600, ignorado por git; solo se LEE). Lógica pura en `Sources/JarvisCore/Vida/LifeBook.swift`
+y respuestas en `Charla/LifeAnswers.swift`; lado app en `Datos/VidaConfig.swift` y `Cerebro/AppModel+Vida.swift`. Todo va por CHAT, nunca en voz.
+- **Cobros:** la primera vez que abres Jarvis cada día avisa de lo que se cobra **hoy** y **dentro de 2 días** («Deje saldo en la tarjeta»). «¿Qué suscripciones tengo / cuándo las pago?» → lista con total. Las suscripciones ya NO cuentan como tareas (`TaskStore` las descarta por nombre: «Crunchy» = Crunchyroll); en Recordatorios no se toca nada. «Compras» es una ETIQUETA dentro de Personal, no una lista.
+- **Universidad:** «jarvis ejecuta universidad» (también «abre la universidad / moodle / q10», «empecé mi clase de…») abre Moodle, Q10 y GitHub (`routine.json`: claves `moodle`, `q10`, `github`). Además, cada minuto Jarvis mira si estás en clase (desde 10 min antes): lo dice por chat y abre Moodle, Q10 y GitHub UNA vez por clase. Se apaga con `"universidad_automatica": false`.
+- **Preguntas:** «qué materias tengo hoy/mañana/el miércoles/esta semana», «qué me toca en el gym».
+- Al abrir (1 vez al día) también escribe en el chat tus clases y gimnasio de hoy.
+- Prueba: `JARVIS_FAKE_NOW="17:45" JARVIS_SIN_ABRIR=1 JARVIS_SELFTEST=conversacion` (un lunes) → pasó TODO BIEN.
+- Pendiente: saludo diario con algo de IA/gimnasio, recordatorios del carro (Tracker 2014), enfoque en proyectos. La rutina de voz ahora pregunta «¿con qué comenzamos hoy?» y ofrece la universidad (ya no «trabajo o páginas»). Instalada en ~/Applications (16-nov, rama ultron-voz, sin commit).
+
+### El calendario manda para clases y gimnasio (16-nov-2026)
+Decisión de Diego: **solo las materias que él nombró son clases** (lista `materias` en vida.json: Gestión de Proyectos de Software, Inglés, Electiva I, Electiva II, Ética, Investigación disciplinar); lo demás del calendario (Gym…, Desconexión) son actividades. `LifeBook.withCalendar` reemplaza clases/gimnasio de vida.json por los eventos de los próximos 7 días del Calendario del Mac (`CalendarStore.week`); si el calendario no trae nada o no hay permiso, se usa vida.json. «Gym…» = gimnasio. Cada minuto recarga el calendario para ver enseguida una clase nueva o movida. Prueba: `JARVIS_FAKE_NOW="12:45" JARVIS_SIN_ABRIR=1 JARVIS_SELFTEST=conversacion`. 134 pruebas.
+
+### Permisos que no se vuelven a pedir: firma fija (16-nov-2026)
+Causa: la app iba firmada «ad-hoc», cuya identidad es el hash del binario (`cdhash`) y cambia en CADA compilación; macOS la tomaba por otra app y repetía todos los permisos (calendario, recordatorios, micrófono, dictado, automatización).
+Arreglo: certificado local **«Jarvis Local»** en el llavero de inicio de sesión (creado con `tools/crear-firma.sh`, solo vale en este Mac). `build.sh` e `install.sh` firman con él si existe (si no, caen a ad-hoc). Ahora la identidad es `identifier "local.jarvis.app" and certificate leaf = H"af7e1096…"`, estable entre compilaciones.
+La PRIMERA instalación con este certificado pide los permisos una última vez; las siguientes no. Si se pierde el certificado (llavero borrado), correr `./tools/crear-firma.sh` y conceder permisos una vez más.
+
+### Novedades de IA y de gym (16-nov-2026)
+Pedido de Diego: que NO sea automático; después del saludo Jarvis pregunta «Señor, ¿quiere que le diga las novedades de IA o del gym?» y él responde IA / gym / no. En la rutina de voz va entre la playlist y «¿con qué comenzamos hoy?» (paso `askNews`). También por chat o voz: «novedades de IA», «noticias del gym», «qué hay de nuevo en IA» (Route `.news`).
+Núcleo: `JarvisCore/Charla/News.swift` (entender, leer RSS/Atom, elegir los 3 más recientes de 7 días, texto). App: `Datos/NewsService.swift` (descarga, lista cerrada https, caché 30 min) y `Cerebro/AppModel+Novedades.swift`.
+Se leen TITULARES tal cual (sin pedirle al modelo que resuma: se inventaría cosas). Fuentes en español: IA = Xataka y Genbeta; gym = Vitónica (prefiere «entrenamiento») y Mundo Entrenamiento. Solo se piden las páginas (GET, sin datos tuyos). Sin internet dice que no pudo. `JARVIS_SIN_INTERNET=1` lo simula. 149 pruebas; la conversación real con internet pasó TODO BIEN.
+Pendiente: carro y enfoque en proyectos (faltan datos de Diego).
+Ajuste (16-nov): «ella», «eia» e «i a» se entienden como IA (así se dicta); «dime una noticia del día» sin tema → Jarvis pregunta «¿IA o del gym?» (`Route.newsAsk`, `awaitingNewsKind`) y toma la siguiente respuesta. 150 pruebas.
+Ajuste (16-nov): Jarvis PREGUNTA SOLO «¿quiere las novedades de IA o del gym?» cada vez que abres la app (por chat; `offerNews`, `awaitingNewsKind`); la primera vez del día con voz lo hace la rutina hablada. Responde «IA», «gym», «no» (→ «Entendido, señor.») o «sí» (→ «¿de IA o del gym?»).
+
+### Orden de la rutina hablada (16-nov-2026, a pedido de Diego)
+Al abrir Jarvis NO habla solo (puede estar en una reunión): solo escribe tu día y tareas en el chat (+ clases/gimnasio/cobros). La rutina hablada arranca cuando TÚ tocas el cerebro (primera vez desde que abriste la app; `startSpokenDayWhenListening`, `spokenDayDone`): saludo → tu día y tareas → playlist → «¿con qué comenzamos? Le sugiero X» (sí → te ayuda con eso y termina). Solo si dices «no» o no contestas: «¿quiere las novedades de IA o del gym?» (IA / gym / no). Se quitó la pregunta de novedades del chat al abrir. «Dime una noticia…» por chat sigue funcionando. 151 pruebas.

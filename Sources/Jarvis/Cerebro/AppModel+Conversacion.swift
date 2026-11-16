@@ -77,6 +77,26 @@ extension AppModel {
         voice.stopSpeaking()
         chat.append(ChatMessage(role: .user, text: q))
 
+        // Si acabo de preguntar «¿de IA o del gym?», lo que contestes se toma como la respuesta.
+        if awaitingNewsKind {
+            awaitingNewsKind = false
+            if let kind = News.choice(q) {
+                if byVoice { ackByVoice(command: false) }
+                Task { await deliverNews(kind, byVoice: byVoice) }
+                return
+            }
+            switch MorningRoutine.yesNo(q) {
+            case .no?:
+                chat.append(ChatMessage(role: .assistant, text: "Entendido, señor."))
+                return
+            case .yes?:                       // «sí» a secas: falta decir de cuál
+                awaitingNewsKind = true
+                chat.append(ChatMessage(role: .assistant, text: News.whichOne))
+                return
+            case nil: break                   // otra cosa: sigue el camino normal
+            }
+        }
+
         // Borrar nunca se hace: se responde directo.
         if Intent.isDelete(q) {
             say("No puedo borrar tareas, señor. Sí puedo marcarlas como completadas, o puede borrarlas usted en Recordatorios.")
@@ -85,6 +105,15 @@ extension AppModel {
         if Intent.isBriefing(q) {
             if byVoice { ackByVoice(command: false) }
             Task { await runBriefing(waitForTasks: false) }
+            return
+        }
+        // Tu libreta (suscripciones, clases, gimnasio): también la contesta el código. «Ejecuta universidad» no es una pregunta.
+        var opensSomething = false
+        if case .ultron = route { opensSomething = true }
+        if case .news = route { opensSomething = true }
+        if case .newsAsk = route { opensSomething = true }      // «novedades del gym» no es «¿qué me toca en el gym?»
+        if !opensSomething, let book = liveLife, let a = LifeAnswers.answer(q, now: now, book: book) {
+            say(a)
             return
         }
         // Preguntas directas sobre tu día: las contesta el código con tus datos reales, al instante y sin inventar.
@@ -106,6 +135,13 @@ extension AppModel {
                 voice.flash("No pude abrir «\(l.rawValue)»: revisa routine.json en openjarvis-local.")
             }
             say(failed ? "No pude abrirlo, señor. Revise la configuración de su rutina en routine.json." : reply)
+        case .news(let kind):
+            // Novedades de IA o de gym: se leen páginas públicas y se dicen los titulares. No escribe nada tuyo.
+            if byVoice { ackByVoice(command: false) }
+            Task { await deliverNews(kind, byVoice: byVoice) }
+        case .newsAsk:
+            awaitingNewsKind = true
+            say(News.whichOne)
         case .cantDo:
             say(Router.cantDoMessage)
         case .smallTalk:

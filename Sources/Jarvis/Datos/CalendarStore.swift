@@ -6,6 +6,8 @@ import JarvisCore
 @MainActor
 final class CalendarStore: ObservableObject {
     @Published var events: [CalEvent] = []
+    /// Hoy y los 6 días siguientes (para «¿qué clases tengo mañana?»). `events` es solo el día de `load(for:)`.
+    @Published var week: [CalEvent] = []
     @Published var access: CalendarAccess = .unknown
     @Published var calendarNames: [String] = []
 
@@ -27,6 +29,7 @@ final class CalendarStore: ObservableObject {
         guard await requestAccess() else {
             access = .denied
             events = []
+            week = []
             return
         }
         access = .granted
@@ -35,8 +38,9 @@ final class CalendarStore: ObservableObject {
         let end = cal.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
         let calendars = store.calendars(for: .event)
         calendarNames = calendars.map { $0.title }
-        let predicate = store.predicateForEvents(withStart: start, end: end, calendars: calendars)
-        events = store.events(matching: predicate)
+        let weekEnd = cal.date(byAdding: .day, value: 7, to: start) ?? end
+        let predicate = store.predicateForEvents(withStart: start, end: weekEnd, calendars: calendars)
+        let all = store.events(matching: predicate)
             .filter { ev in
                 if ev.status == .canceled { return false }
                 // Descarta lo que rechazaste.
@@ -53,5 +57,7 @@ final class CalendarStore: ObservableObject {
                                 start: ev.startDate, end: ev.endDate, allDay: ev.isAllDay,
                                 calendar: ev.calendar.title)
             }
+        week = all
+        events = all.filter { $0.start < end && $0.end > start }
     }
 }

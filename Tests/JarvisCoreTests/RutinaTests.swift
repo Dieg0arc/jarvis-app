@@ -30,13 +30,11 @@ struct RutinaEntenderTests {
         #expect(MorningRoutine.yesNo("mmm") == nil)
     }
 
-    @Test("trabajo o páginas")
+    @Test("universidad")
     func elegir() {
-        #expect(MorningRoutine.choice("trabajo") == .work)
-        #expect(MorningRoutine.choice("vamos a trabajar") == .work)
-        #expect(MorningRoutine.choice("páginas") == .pages)
-        #expect(MorningRoutine.choice("quiero hacer paginas") == .pages)
-        #expect(MorningRoutine.choice("trabajo y páginas") == nil)    // ambiguo
+        #expect(MorningRoutine.choice("universidad") == .university)
+        #expect(MorningRoutine.choice("abre moodle") == .university)
+        #expect(MorningRoutine.choice("trabajo") == nil && MorningRoutine.choice("páginas") == nil)   // ya no existen
         #expect(MorningRoutine.choice("no sé") == nil)
     }
 }
@@ -45,8 +43,8 @@ struct RutinaEntenderTests {
 struct RutinaGuionTests {
     let saludo = Phrases.greetings[0]
 
-    @Test("camino completo: trabajo, con playlist")
-    func caminoTrabajo() {
+    @Test("camino completo: universidad, con playlist")
+    func caminoUniversidad() {
         var r = MorningRoutine()
         #expect(!r.isActive)
         #expect(r.start() == [.say([.phrase(Phrases.presence)]), .expectAnswer])
@@ -56,20 +54,20 @@ struct RutinaGuionTests {
                 [.say([.phrase(saludo), .summary, .phrase(Phrases.musicPrompt)]), .expectAnswer])
         #expect(r.step == .askMusic)
 
-        #expect(r.hear("sí") == [.open([.playlist]), .say([.phrase(Phrases.question)]), .expectAnswer])
+        #expect(r.hear("sí") == [.open([.playlist]), .say([DayBrief.startQuestion(nil)]), .expectAnswer])
         #expect(r.step == .askStart)
 
-        #expect(r.hear("trabajo") == [.open([.meet]), .finish])
+        #expect(r.hear("universidad") == [.open([.moodle, .q10, .github]), .finish])
         #expect(!r.isActive)
     }
 
-    @Test("camino de páginas, sin playlist")
-    func caminoPaginas() {
+    @Test("camino sin playlist")
+    func caminoSinPlaylist() {
         var r = MorningRoutine()
         _ = r.start()
         _ = r.hear("sí", greeting: saludo)
-        #expect(r.hear("no") == [.say([.phrase(Phrases.question)]), .expectAnswer])   // sin abrir la playlist
-        #expect(r.hear("páginas") == [.open([.webture, .github]), .finish])
+        #expect(r.hear("no") == [.say([DayBrief.startQuestion(nil)]), .expectAnswer])    // sin abrir la playlist
+        #expect(r.hear("universidad") == [.open([.moodle, .q10, .github]), .finish])
     }
 
     @Test("«no más por hoy» corta en cualquier paso")
@@ -106,7 +104,7 @@ struct RutinaGuionTests {
         _ = r.start()
         _ = r.hear("sí", greeting: saludo)
         #expect(r.silence() == [.say([.phrase(Phrases.musicRepeat)]), .expectAnswer])
-        #expect(r.silence() == [.say([.phrase(Phrases.question)]), .expectAnswer])   // sin abrir nada
+        #expect(r.silence() == [.say([DayBrief.startQuestion(nil)]), .expectAnswer])   // sin abrir nada
         #expect(r.step == .askStart)
     }
 
@@ -114,8 +112,10 @@ struct RutinaGuionTests {
     func silencioFinal() {
         var r = MorningRoutine()
         _ = r.start(); _ = r.hear("sí", greeting: saludo); _ = r.hear("no")
-        #expect(r.silence() == [.say([.phrase(Phrases.questionRepeat)]), .expectAnswer])
-        #expect(r.silence() == [.finish])
+        #expect(r.silence() == [.say([DayBrief.retryQuestion]), .expectAnswer])
+        #expect(r.silence() == [.say([.text(News.question)]), .expectAnswer])      // sin respuesta: le ofrece las novedades
+        #expect(r.silence() == [.say([.text(News.retry)]), .expectAnswer])
+        #expect(r.silence() == [.finish])                                           // y si tampoco contesta, se rinde
     }
 
     @Test("una rutina apagada no hace nada y no se puede arrancar dos veces")

@@ -20,6 +20,8 @@ enum SondaTest {
 
     static func conversacion() async {
         let m = AppModel()
+        m.life = LifeFile.load()
+        m.tasks.life = m.life
         m.tasks.load()
         await m.calendar.load()
         await m.jarvis.checkStatus()
@@ -45,11 +47,50 @@ enum SondaTest {
         var r = await decir("reproduce mi playlist")
         check(r.abierto == ["playlist"] && r.tarjeta == nil && r.texto.contains("Reproduciendo"), "«reproduce mi playlist» → abre \(r.abierto), dice «\(r.texto)», tarjeta: \(r.tarjeta == nil ? "ninguna" : "SÍ")")
         r = await decir("empecemos con trabajo")
-        check(r.abierto == ["meet"] && r.tarjeta == nil, "«empecemos con trabajo» → abre \(r.abierto), dice «\(r.texto)»")
+        check(r.abierto.isEmpty && r.tarjeta == nil, "«empecemos con trabajo» ya no abre nada (abre \(r.abierto))")
         r = await decir("abre las páginas")
-        check(r.abierto == ["webture", "github"] && r.tarjeta == nil, "«abre las páginas» → abre \(r.abierto), dice «\(r.texto)»")
-        r = await decir("empecemos con campañas web")
-        check(r.abierto == ["webture", "github"] && r.tarjeta == nil, "«empecemos con campañas web» → abre \(r.abierto)")
+        check(r.abierto.isEmpty && r.tarjeta == nil, "«abre las páginas» ya no abre nada (abre \(r.abierto))")
+
+        print("\n== Universidad y libreta (vida.json) ==")
+        check(!m.tasks.tasks.contains { m.life?.isSubscription(title: $0.title) == true }, "las suscripciones ya no cuentan como tareas (quedan \(m.tasks.tasks.count) en la lista)")
+        check(m.life != nil, "vida.json se lee (\(m.life?.subscriptions.count ?? 0) suscripciones, \(m.life?.classes.count ?? 0) clases, \(m.life?.gym.count ?? 0) gimnasio)")
+        let cfg = RoutineConfig.load()
+        check(cfg.moodle.map(RoutineConfig.isValidWebURL) == true && cfg.q10.map(RoutineConfig.isValidWebURL) == true && cfg.github.map(RoutineConfig.isValidWebURL) == true, "routine.json tiene enlaces https válidos de Moodle, Q10 y GitHub")
+        r = await decir("jarvis ejecuta universidad")
+        check(r.abierto == ["moodle", "q10", "github"] && r.tarjeta == nil, "«jarvis ejecuta universidad» → abre \(r.abierto), dice «\(r.texto)»")
+        r = await decir("qué suscripciones tengo y cuándo las pago")
+        check(r.texto.contains("Tiene 6 suscripciones") && r.texto.contains("Claude") && r.abierto.isEmpty, "«qué suscripciones tengo…» → \(r.texto.split(separator: "\n").count) líneas")
+        r = await decir("qué materias tengo hoy")
+        check(r.tarjeta == nil && r.abierto.isEmpty && !r.texto.isEmpty, "«qué materias tengo hoy» (del CALENDARIO: \(m.calendar.week.count) eventos en 7 días) → «\(r.texto)»")
+        r = await decir("qué materias tengo mañana")
+        check(r.texto.hasPrefix("Mañana") && r.tarjeta == nil, "«qué materias tengo mañana» → «\(r.texto)»")
+        // La clase de ahora (con JARVIS_FAKE_NOW="17:45" un lunes): avisa por chat y abre Moodle y Q10 una sola vez.
+        if m.liveLife?.currentClass(now: Clock.now) != nil {
+            RoutineConfig.abiertoEnPruebas = []
+            let n = m.chat.count
+            m.checkClass(); m.checkClass()
+            check(RoutineConfig.abiertoEnPruebas == ["moodle", "q10", "github"] && m.chat.count == n + 1, "en clase → avisa por chat «\(m.chat.last?.text ?? "")» y abre \(RoutineConfig.abiertoEnPruebas) UNA vez")
+            UserDefaults.standard.removeObject(forKey: "lastUniversityOpen")
+        } else { print("  (ahora no hay clase: para probar el aviso de clase usa JARVIS_FAKE_NOW=\"17:45\" un lunes)") }
+
+        print("\n== Novedades de IA y de gym (páginas públicas, internet real) ==")
+        for f in ["novedades de IA", "dame las novedades del gym"] {
+            r = await decir(f)
+            check(r.texto.hasPrefix("Novedades") && r.texto.contains("•") && r.tarjeta == nil && r.abierto.isEmpty, "«\(f)» →\n\(r.texto)")
+        }
+
+        r = await decir("Dime una noticia de ella del día")
+        check(r.texto.hasPrefix("Novedades de IA") && r.tarjeta == nil, "«Dime una noticia de ella del día» (IA mal dictada) → «\(r.texto.prefix(60))…»")
+        r = await decir("dime una noticia del día")
+        check(r.texto == News.whichOne, "«dime una noticia del día» (sin tema) → pregunta «\(r.texto)»")
+        r = await decir("el gym")
+        check(r.texto.hasPrefix("Novedades del gym"), "y al contestar «el gym» → «\(r.texto.prefix(40))…»")
+
+        // «sí» o «no» a la pregunta «¿IA o gym?» (la que hace tras «dime una noticia del día»).
+        r = await decir("dame las noticias")
+        check(r.texto == News.whichOne && m.awaitingNewsKind, "«dame las noticias» pregunta «\(r.texto)»")
+        r = await decir("no")
+        check(r.texto == "Entendido, señor." && r.abierto.isEmpty && !m.awaitingNewsKind, "contestas «no» → «\(r.texto)»")
 
         print("\n== Lo que no puede: «no puedo hacer eso» ==")
         for f in ["abre spotify", "envía un correo a juan", "pausa la música"] {
@@ -146,6 +187,8 @@ enum SondaTest {
             switch route {
             case .control(let c): print("   → control: \(c)")
             case .ultron(let links, let reply): print("   → YA LO HAGO: abre \(links.map { $0.rawValue }) y dice «\(reply)»")
+            case .news(let k): print("   → NOVEDADES: trae las de \(k.title) de páginas públicas y las dice")
+            case .newsAsk: print("   → pregunta «¿IA o gym?»")
             case .cantDo: print("   → NO PUEDO: «\(Router.cantDoMessage.prefix(90))…»")
             case .smallTalk: print("   → cortesía: «\(SmallTalk.answer(q, now: now, tasks: tasks.tasks) ?? "")»")
             case .askToNote(let r): print("   → pregunta si anotarlo: «¿Lo anoto como tarea, señor? Dígame «anota \(r)».»")

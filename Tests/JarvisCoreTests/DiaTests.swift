@@ -85,12 +85,12 @@ struct DayBriefTests {
         #expect(masUrgente?.hasPrefix("Le sugiero Informe") == true)
     }
 
-    @Test("la pregunta propone con qué empezar y ofrece trabajo o páginas")
+    @Test("la pregunta propone con qué empezar y ofrece la universidad")
     func pregunta() {
         let s = DayBrief.suggestion(now: ahora, tasks: tareas)
         guard case .text(let t) = DayBrief.startQuestion(s) else { Issue.record("debía ser texto"); return }
-        #expect(t.contains("¿Con qué comenzamos hoy?") && t.contains("Pagar la luz") && t.contains("trabajo") && t.contains("páginas"))
-        #expect(DayBrief.startQuestion(nil) == .phrase(Phrases.question))      // sin tareas, la de siempre
+        #expect(t.contains("¿Con qué comenzamos hoy?") && t.contains("Pagar la luz") && t.contains("universidad"))
+        #expect(DayBrief.startQuestion(nil) == .text("Bueno, ¿con qué comenzamos hoy?"))      // sin tareas, la de siempre
     }
 
     @Test("listas legibles")
@@ -161,7 +161,7 @@ struct RutinaConversacionTests {
     func enLaPregunta() -> MorningRoutine {
         var r = MorningRoutine()
         _ = r.beginDay(greeting: saludo)
-        _ = r.hear("no", context: contexto)
+        _ = r.hear("no", context: contexto)          // sin playlist
         return r
     }
 
@@ -195,12 +195,12 @@ struct RutinaConversacionTests {
         #expect(!r.isActive)
     }
 
-    @Test("lo que Ultron ofrecía sigue: trabajo y páginas")
-    func trabajoYPaginas() {
+    @Test("«universidad» abre Moodle, Q10 y GitHub; «trabajo» y «páginas» ya no abren nada")
+    func universidad() {
         var a = enLaPregunta()
-        #expect(a.hear("trabajo", context: contexto) == [.open([.meet]), .finish])
+        #expect(a.hear("universidad", context: contexto) == [.open([.moodle, .q10, .github]), .finish])
         var b = enLaPregunta()
-        #expect(b.hear("páginas", context: contexto) == [.open([.webture, .github]), .finish])
+        #expect(b.hear("trabajo", context: contexto) != [.finish] && !b.hear("páginas", context: contexto).contains { if case .open = $0 { return true } else { return false } })
     }
 
     @Test("una frase de verdad se la pasa al chat normal en vez de repetir la pregunta")
@@ -211,25 +211,26 @@ struct RutinaConversacionTests {
         #expect(!r.isActive)
     }
 
-    @Test("«no» o «nada»: se queda a la orden")
+    @Test("«no» o «nada»: entonces ofrece las novedades de IA o de gym")
     func nada() {
         var r = enLaPregunta()
-        #expect(r.hear("nada por ahora", context: contexto) == [.say([.phrase(Phrases.stayHere)]), .finish])
+        #expect(r.hear("nada por ahora", context: contexto) == [.say([.text(News.question)]), .expectAnswer])
+        #expect(r.step == .askNews && r.isActive)
     }
 
     @Test("una palabra suelta que no entiende: repite una vez y se rinde")
     func palabraSuelta() {
         var r = enLaPregunta()
-        #expect(r.hear("eh", context: contexto) == [.say([.phrase(Phrases.questionRepeat)]), .expectAnswer])
-        #expect(r.hear("eh", context: contexto) == [.finish])
+        #expect(r.hear("eh", context: contexto) == [.say([DayBrief.retryQuestion]), .expectAnswer])
+        #expect(r.hear("eh", context: contexto) == [.say([.text(News.question)]), .expectAnswer])      // y le ofrece las novedades
     }
 
     @Test("sin tareas no inventa una sugerencia")
     func sinSugerencia() {
         var r = MorningRoutine()
         _ = r.beginDay(greeting: saludo)
-        let acciones = r.hear("no", context: RoutineContext())
-        #expect(acciones == [.say([.phrase(Phrases.question)]), .expectAnswer])
+        let acciones = r.hear("no", context: RoutineContext())                       // sin playlist
+        #expect(acciones == [.say([DayBrief.startQuestion(nil)]), .expectAnswer])
         #expect(r.hear("sí", context: RoutineContext()).contains(.focus(rid: "")) == false)    // no hay tarea que marcar
     }
 }

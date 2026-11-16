@@ -14,7 +14,8 @@ pkill -x Jarvis 2>/dev/null || true
 sleep 1
 rm -rf "$DEST/Jarvis.app"
 cp -R Jarvis.app "$DEST/Jarvis.app"
-codesign --force --sign - "$DEST/Jarvis.app" >/dev/null 2>&1
+if security find-identity -p codesigning 2>/dev/null | grep -q '"Jarvis Local"'; then SIGN="Jarvis Local"; else SIGN="-"; fi
+codesign --force --sign "$SIGN" "$DEST/Jarvis.app" >/dev/null 2>&1
 echo "Instalada: $DEST/Jarvis.app"
 
 if [ "${1:-}" = "--login-item" ]; then

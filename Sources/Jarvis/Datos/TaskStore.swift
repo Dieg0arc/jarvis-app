@@ -16,6 +16,8 @@ final class TaskStore: ObservableObject {
     var lastTouchedRid: String?
     var lastTouchedAt: Date?
     static var reconcileAfterWrite = true   // solo se apaga en la autoprueba
+    /// La libreta (solo para saber qué recordatorios son suscripciones y esconderlos de las tareas).
+    var life: LifeBook?
     /// Marca de inicio de sesión, con el mismo formato que el registro de cambios (hora local ISO).
     private let sessionStart: String = {
         let f = DateFormatter()
@@ -40,7 +42,8 @@ final class TaskStore: ObservableObject {
     func load() {
         writable = Writer.writableLists()
         if let text = try? String(contentsOf: Config.vaultFile, encoding: .utf8) {
-            tasks = TaskParser.parse(text)
+            // Tus suscripciones son cobros (los cuida la libreta), no tareas: no entran en la lista ni en el resumen.
+            tasks = TaskParser.parse(text).filter { life?.isSubscription(title: $0.title) != true }
             let attrs = try? FileManager.default.attributesOfItem(atPath: Config.vaultFile.path)
             lastUpdated = attrs?[.modificationDate] as? Date
         }

@@ -50,7 +50,7 @@ enum FrasesTest {
         print(DayBrief.spoken(now: now, tasks: pending, events: cal.events, calendar: cal.access, slots: slots))
         print("\n== Y luego pregunta ==")
         let s = DayBrief.suggestion(now: now, tasks: pending, slots: slots)
-        if case .text(let q) = DayBrief.startQuestion(s) { print(q) } else { print("(la pregunta de siempre: trabajo o páginas)") }
+        if case .text(let q) = DayBrief.startQuestion(s) { print(q) } else { print("(la pregunta de siempre: ¿con qué comenzamos hoy?)") }
         print("\n== Respuestas directas, sin modelo ==")
         for q in ["¿qué hora es?", "¿cuál es mi tarea más urgente?", "¿tengo algo vencido?", "¿cuántas tareas tengo?", "¿qué reuniones tengo?", "¿cuándo estoy libre?"] {
             print("  «\(q)» → \(QuickAnswers.answer(q, now: now, tasks: tasks.tasks, events: cal.events, calendar: cal.access, slots: slots) ?? "(modelo)")")

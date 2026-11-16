@@ -58,8 +58,7 @@ enum VozTest {
             Caso(dicho: "Sí", ok: { MorningRoutine.yesNo($0) == .yes }, espera: "sí"),
             Caso(dicho: "Sí, comencemos", ok: { MorningRoutine.yesNo($0) == .yes }, espera: "sí"),
             Caso(dicho: "No", ok: { MorningRoutine.yesNo($0) == .no }, espera: "no"),
-            Caso(dicho: "Trabajo", ok: { MorningRoutine.choice($0) == .work }, espera: "trabajo"),
-            Caso(dicho: "Páginas", ok: { MorningRoutine.choice($0) == .pages }, espera: "páginas"),
+            Caso(dicho: "Universidad", ok: { MorningRoutine.choice($0) == .university }, espera: "universidad"),
             Caso(dicho: "No más por hoy", ok: { MorningRoutine.isCancel($0) }, espera: "cancelar"),
         ]
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("jarvis-voz-test-\(UUID().uuidString)")

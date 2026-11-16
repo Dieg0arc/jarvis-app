@@ -3,7 +3,10 @@ import Foundation
 /// Los únicos sitios que la rutina puede abrir. Es una lista cerrada: la rutina nunca abre nada que no esté aquí.
 /// Las direcciones reales viven en el archivo de configuración de la app, no en el código.
 public enum RoutineLink: String, Equatable, Sendable, CaseIterable {
-    case playlist, meet, webture, github
+    case playlist, github, moodle, q10
+
+    /// «Ejecuta universidad»: Moodle, Q10 (notas) y GitHub.
+    public static let university: [RoutineLink] = [.moodle, .q10, .github]
 }
 
 /// Lo que la rutina necesita saber del día para proponer algo útil (lo calcula quien la usa, con datos reales).
@@ -14,15 +17,18 @@ public struct RoutineContext: Equatable, Sendable {
 
 /// La rutina de la mañana por voz, como una conversación con pasos:
 ///   «Jarvis, ¿estás ahí?» → «¿Comenzamos?» → saludo + resumen real del día → «¿su playlist?» →
-///   «¿Con qué comenzamos hoy? Le sugiero X…» → (la tarea sugerida / trabajo / páginas / lo que usted diga).
+///   «¿Con qué comenzamos hoy? Le sugiero X…» → (la tarea sugerida / universidad / lo que usted diga).
+///   Si dices «no» o no contestas: «¿quiere las novedades de IA o del gym?» (IA / gym / no).
 /// Es una máquina de estados pura: recibe lo que oyó y devuelve qué hacer. No habla, no abre nada, no escribe en tus
 /// tareas: solo decide. Quien la usa ejecuta las acciones (y por eso solo puede hacer lo que está en `Action`).
 public struct MorningRoutine: Equatable {
-    public enum Step: Equatable { case idle, confirmStart, askMusic, askStart }
+    public enum Step: Equatable { case idle, confirmStart, askMusic, askNews, askStart }
 
     public enum Action: Equatable, Sendable {
         case say([Spoken])
         case open([RoutineLink])
+        /// Traer y decir las novedades de IA o de gym (quien usa la rutina las busca y luego hace la pregunta de «¿con qué comenzamos?»).
+        case news(NewsKind)
         /// Empezar con esta tarea: queda como «la tarea de ahora» (a ella se refiere «ya terminé», «ponle…»).
         case focus(rid: String)
         /// Lo que se dijo no era para la rutina: que lo trate el chat normal (órdenes, preguntas…).
@@ -70,15 +76,11 @@ public struct MorningRoutine: Equatable {
         return nil
     }
 
-    public enum Choice { case work, pages }
+    public enum Choice { case university }
 
     public static func choice(_ text: String) -> Choice? {
         let w = words(text)
-        let work = w.contains { $0.hasPrefix("trabaj") }
-        let pages = w.contains { $0.hasPrefix("pagin") }
-        if work && !pages { return .work }
-        if pages && !work { return .pages }
-        return nil
+        return w.contains { $0.hasPrefix("universidad") || $0 == "uni" || $0 == "moodle" || $0 == "q10" } ? .university : nil
     }
 
     // MARK: El guion
@@ -118,23 +120,29 @@ public struct MorningRoutine: Equatable {
             case .no?:
                 return stop(saying: [.phrase(Phrases.cancel)])
             case nil:
-                return miss(repeating: Phrases.confirmRepeat) { $0.stop(saying: []) }
+                return miss(repeating: .phrase(Phrases.confirmRepeat)) { $0.stop(saying: []) }
             }
 
         case .askMusic:
             switch Self.yesNo(text) {
             case .yes?: return askStart(first: [.open([.playlist])], context)
             case .no?: return askStart(first: [], context)
-            case nil: return miss(repeating: Phrases.musicRepeat) { $0.askStart(first: [], context) }
+            case nil: return miss(repeating: .phrase(Phrases.musicRepeat)) { $0.askStart(first: [], context) }
             }
 
-        case .askStart:
-            // 1) Los dos destinos de siempre de Ultron.
-            switch Self.choice(text) {
-            case .work?: return stop(open: [.meet])
-            case .pages?: return stop(open: [.webture, .github])
-            case nil: break
+        case .askNews:
+            // «IA» o «gym» → las novedades y se acabó; «no» → se queda a la orden; lo demás se repite una vez.
+            if let kind = News.choice(text) {
+                step = .idle
+                misses = 0
+                return [.news(kind), .finish]
             }
+            if Self.yesNo(text) == .no { return stop(saying: [.phrase(Phrases.stayHere)]) }
+            return miss(repeating: .text(News.retry)) { $0.stop(saying: []) }
+
+        case .askStart:
+            // 1) La universidad: Moodle, Q10 y GitHub.
+            if Self.choice(text) == .university { return stop(open: RoutineLink.university) }
             // 2) «Sí / esa / empecemos» → con la tarea sugerida.
             if Self.yesNo(text) == .yes, let s = context.suggestion {
                 step = .idle
@@ -143,8 +151,8 @@ public struct MorningRoutine: Equatable {
                         .say([.text("Perfecto, señor. Comenzamos con \(s.title). Cuando termine, dígame «ya terminé» y la marco.")]),
                         .finish]
             }
-            // 3) «No / nada» → se queda a la orden.
-            if Self.yesNo(text) == .no { return stop(saying: [.phrase(Phrases.stayHere)]) }
+            // 3) «No / nada» → entonces se le ofrecen las novedades de IA o de gym.
+            if Self.yesNo(text) == .no { return askNews(first: [], context) }
             // 4) Una frase de verdad («quiero avanzar el proyecto de inglés»): la entiende el chat normal.
             if Self.words(text).count >= 3 {
                 step = .idle
@@ -152,7 +160,7 @@ public struct MorningRoutine: Equatable {
                 return [.handOver(text), .finish]
             }
             // 5) Una palabra suelta que no se entendió: se repite una vez.
-            return miss(repeating: Phrases.questionRepeat) { $0.stop(saying: []) }
+            return miss(repeating: DayBrief.retryQuestion) { $0.askNews(first: [], context) }
         }
     }
 
@@ -160,13 +168,20 @@ public struct MorningRoutine: Equatable {
     public mutating func silence(context: RoutineContext = RoutineContext()) -> [Action] {
         switch step {
         case .idle: return []
-        case .confirmStart: return miss(repeating: Phrases.confirmRepeat) { $0.stop(saying: []) }
-        case .askMusic: return miss(repeating: Phrases.musicRepeat) { $0.askStart(first: [], context) }
-        case .askStart: return miss(repeating: Phrases.questionRepeat) { $0.stop(saying: []) }
+        case .confirmStart: return miss(repeating: .phrase(Phrases.confirmRepeat)) { $0.stop(saying: []) }
+        case .askMusic: return miss(repeating: .phrase(Phrases.musicRepeat)) { $0.askStart(first: [], context) }
+        case .askStart: return miss(repeating: DayBrief.retryQuestion) { $0.askNews(first: [], context) }
+        case .askNews: return miss(repeating: .text(News.retry)) { $0.stop(saying: []) }
         }
     }
 
     // MARK: Piezas internas
+
+    private mutating func askNews(first: [Action], _ context: RoutineContext) -> [Action] {
+        step = .askNews
+        misses = 0
+        return first + [.say([.text(News.question)]), .expectAnswer]
+    }
 
     private mutating func askStart(first: [Action], _ context: RoutineContext) -> [Action] {
         step = .askStart
@@ -175,10 +190,10 @@ public struct MorningRoutine: Equatable {
     }
 
     /// Una respuesta que no se entendió: se repite la pregunta una vez; a la segunda se da por vencido.
-    private mutating func miss(repeating phrase: Phrase, giveUp: (inout MorningRoutine) -> [Action]) -> [Action] {
+    private mutating func miss(repeating phrase: Spoken, giveUp: (inout MorningRoutine) -> [Action]) -> [Action] {
         misses += 1
         if misses >= 2 { return giveUp(&self) }
-        return [.say([.phrase(phrase)]), .expectAnswer]
+        return [.say([phrase]), .expectAnswer]
     }
 
     private mutating func stop(saying: [Spoken]) -> [Action] {

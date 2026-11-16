@@ -3,7 +3,7 @@ import JarvisCore
 
 extension AppModel {
     /// Lo que la rutina necesita saber del día, con los datos de este momento.
-    private func routineContext() -> RoutineContext {
+    func routineContext() -> RoutineContext {
         let now = Clock.now
         return RoutineContext(suggestion: DayBrief.suggestion(now: now, tasks: tasks.tasks, slots: freeSlots(now)))
     }
@@ -18,7 +18,7 @@ extension AppModel {
     /// se la quedó (porque está en marcha, o porque la frase era «¿estás ahí?»).
     ///
     /// La rutina solo puede hacer lo que está en `MorningRoutine.Action`: hablar, abrir algo de la lista cerrada
-    /// (playlist, Meet, Webture, GitHub), marcar con qué tarea se empieza y escuchar. No escribe en tus tareas,
+    /// (playlist, Moodle, Q10, GitHub), marcar con qué tarea se empieza y escuchar. No escribe en tus tareas,
     /// así que no hace falta tu clic.
     func routineHandles(_ q: String) -> Bool {
         if routine.isActive {
@@ -35,7 +35,19 @@ extension AppModel {
         return true
     }
 
-    /// La primera vez que se abre la app en el día, Jarvis te habla solo: saludo, tu día y la primera pregunta.
+    /// Cuando enciendes el micrófono (tocas el cerebro) por primera vez desde que abriste la app, Jarvis te cuenta tu día:
+    /// saludo, tus tareas, la playlist y «¿con qué comenzamos?». Si dices que no o no contestas, te ofrece las novedades.
+    /// Al abrir la app NO habla solo: puedes estar en una reunión. Una vez por apertura.
+    func startSpokenDayWhenListening() async {
+        for _ in 0..<60 where !voice.active { try? await Task.sleep(nanoseconds: 200_000_000) }   // hasta que el micrófono arranque
+        guard voice.active, !spokenDayDone else { return }
+        spokenDayDone = true
+        // Da hasta 6 s a los datos frescos de Recordatorios y, si no llegan, habla con lo último que tenía.
+        for _ in 0..<20 where tasks.loading { try? await Task.sleep(nanoseconds: 300_000_000) }
+        await calendar.load()
+        startSpokenDay()
+    }
+
     func startSpokenDay() {
         guard voice.voiceReplies, !routine.isActive else { return }
         run(routine.beginDay())
@@ -47,6 +59,7 @@ extension AppModel {
         var expect = false
         var finished = false
         var handOver: String?
+        var news: NewsKind?
         let links = RoutineConfig.load()
         for a in actions {
             switch a {
@@ -60,6 +73,7 @@ extension AppModel {
                 tasks.lastTouchedRid = rid
                 tasks.lastTouchedAt = Date()
             case .handOver(let text): handOver = text
+            case .news(let kind): news = kind
             case .expectAnswer: expect = true
             case .finish: finished = true
             }
@@ -87,6 +101,11 @@ extension AppModel {
             voice.expectAnswer()
             armTimers()
         }
+        // Las novedades de IA o de gym: se traen de internet y luego se hace la pregunta de siempre.
+        if let kind = news {
+            routineToken += 1
+            Task { await deliverNews(kind, byVoice: true) }
+        }
         // Lo que dijiste y no era para la rutina («quiero avanzar el proyecto de inglés») lo entiende el chat normal.
         if let text = handOver {
             input = text
@@ -96,7 +115,7 @@ extension AppModel {
 
     /// Con el micrófono encendido: si nadie contesta, se repite la pregunta una vez y luego la rutina se rinde.
     /// Sin micrófono: la rutina se guarda 3 minutos por si contestas escribiendo, y luego se olvida.
-    private func armTimers() {
+    func armTimers() {
         routineToken += 1
         let token = routineToken
         Task { [weak self] in

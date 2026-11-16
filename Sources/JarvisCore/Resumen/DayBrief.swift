@@ -137,8 +137,11 @@ public enum DayBrief {
     // MARK: La pregunta de «¿con qué comenzamos?»
 
     public static func startQuestion(_ s: Suggestion?) -> Spoken {
-        guard let s else { return .phrase(Phrases.question) }
+        guard let s else { return .text("Bueno, ¿con qué comenzamos hoy?") }
         return .text("¿Con qué comenzamos hoy? Le sugiero \(s.title): \(s.reason). "
-                     + "Si prefiere, puedo abrir su trabajo o sus páginas, o dígame qué quiere hacer.")
+                     + "Si prefiere, puedo abrir su universidad, o dígame qué quiere hacer.")
     }
+
+    /// Cuando no se entendió la respuesta a la pregunta anterior.
+    public static let retryQuestion: Spoken = .text("Perdone, no le entendí. ¿Con qué comenzamos hoy?")
 }
