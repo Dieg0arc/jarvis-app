@@ -60,6 +60,8 @@ final class VoiceService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     let meter = VoiceMeter()
     /// Qué voz habló cada cosa («ultron:id», «xtts», «piper»). Sirve para las pruebas y para depurar.
     var engineLog: [String] = []
+    /// Si Álvaro (en línea) falló, se deja de intentar un rato para no esperar en cada frase.
+    var alvaroDownUntil = Date.distantPast
     var meterTask: Task<Void, Never>?
     /// La voz de Jarvis (timbre de la película, en español) ya cargó y puede hablar.
     @Published var xttsReady = false

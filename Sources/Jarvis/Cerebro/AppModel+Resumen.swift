@@ -22,6 +22,8 @@ extension AppModel {
         }
         if !forShot { UserDefaults.standard.set(today, forKey: key) }
         await runBriefing(waitForTasks: true)
+        // Además de escribirlo, Jarvis te lo CUENTA: saludo, tu día y la primera pregunta (como hacía Ultron).
+        if !forShot, ProcessInfo.processInfo.environment["JARVIS_SELFTEST"] == nil { startSpokenDay() }
     }
 
     /// Agenda + tareas al instante (sin modelo) y, aparte, el plan que redacta el modelo.

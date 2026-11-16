@@ -87,6 +87,12 @@ extension VoiceService {
     /// cambiar a otra voz: antes, esos momentos los decía Piper (una voz mucho más aguda) y una misma respuesta
     /// podía salir con dos voces. Piper queda solo para cuando XTTS no está instalado o no logra arrancar.
     func synthesize(_ text: String) async -> URL? {
+        // La voz de Ultron para todo. Si falla (sin internet), 90 s con la voz local antes de volver a intentarlo.
+        if Self.voiceMode == .ultron, Date() >= alvaroDownUntil {
+            if let u = await alvaroSynthesize(text) { engineLog.append("alvaro"); return u }
+            alvaroDownUntil = Date().addingTimeInterval(90)
+            flash("No pude usar la voz de Ultron (¿sin internet?). Uso mi voz local un rato.")
+        }
         if Self.xttsAvailable {
             for _ in 0..<2 {
                 if await waitForXTTS(seconds: 50), let u = await xttsSynthesize(text) { engineLog.append("xtts"); return u }

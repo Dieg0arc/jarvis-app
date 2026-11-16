@@ -40,6 +40,18 @@ extension AppModel {
         guard !q.isEmpty else { return }
         // La rutina de la mañana no usa el modelo (responde con frases guardadas), así que va antes de las demás comprobaciones.
         if routineHandles(q) { input = ""; return }
+        // Preguntas directas sobre tu día (qué hora es, tu tarea más urgente, tus eventos…): las contesta el código con
+        // tus datos reales, al instante y sin inventar nada. No necesitan el modelo.
+        let nowQ = Clock.now
+        let slotsQ = calendar.access == .granted ? FreeSlots.compute(events: calendar.events, day: nowQ, now: nowQ) : []
+        if let a = QuickAnswers.answer(q, now: nowQ, tasks: tasks.tasks, events: calendar.events,
+                                       calendar: calendar.access, slots: slotsQ) {
+            voice.replyByVoice = byVoice
+            input = ""
+            chat.append(ChatMessage(role: .user, text: q))
+            chat.append(ChatMessage(role: .assistant, text: a))
+            return
+        }
         guard jarvis.online, !jarvis.thinking else { return }
         voice.replyByVoice = byVoice
         voice.stopSpeaking()
@@ -118,8 +130,10 @@ extension AppModel {
     }
 
     private func runChat(_ q: String, history: [ChatMessage]) async {
+        let now = Clock.now
+        let slots = calendar.access == .granted ? FreeSlots.compute(events: calendar.events, day: now, now: now) : []
         let system = ChatPrompt.system(useTasks: useData, tasks: tasks.tasks, events: calendar.events,
-                                       calendarGranted: calendar.access == .granted)
+                                       calendarGranted: calendar.access == .granted, now: now, slots: slots)
         do {
             let reply = try await jarvis.chat(q, history: history, system: system)
             if Intent.claimsAction(reply) {

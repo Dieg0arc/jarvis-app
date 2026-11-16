@@ -7,17 +7,15 @@ import JarvisCore
 /// fijos y no llevan nada personal; lo que Jarvis te dice con tus datos nunca pasa por aquí.
 enum PhraseAudio {
     /// De dónde sale la voz de las frases fijas. Se elige con una palabra en `voice/frases.txt`:
-    ///  · clon      (por defecto) las dice el MISMO servidor local que todo lo demás, con el clon de Álvaro:
-    ///              una sola voz en toda la app, sin internet y sin enviar nada a nadie.
-    ///  · original  el audio real de Álvaro (generado con edge-tts, necesita internet UNA vez). Suena un poco distinto
-    ///              al clon que usa el resto: medido con el codificador de voz de XTTS, 0,56 frente a 0,69 entre dos
-    ///              frases reales de Álvaro.
+    ///  · original  (por defecto) el audio REAL de Álvaro, la voz de Ultron (edge-tts, necesita internet UNA vez).
+    ///  · clon      las dice el servidor local con el clon de Álvaro: sin internet, pero no suena igual (0,56 de parecido
+    ///              medido con el codificador de voz de XTTS, frente a 0,69 entre dos frases reales de Álvaro).
     enum Source: String { case clon, original }
 
     static var source: Source {
         let f = Config.projectDir.appendingPathComponent("voice/frases.txt")
         let word = (try? String(contentsOf: f, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return word.flatMap(Source.init(rawValue:)) ?? .clon
+        return word.flatMap(Source.init(rawValue:)) ?? .original
     }
 
     static var dir: URL {

@@ -28,6 +28,7 @@ enum VozTest {
 
         await reconocimiento(voice)
         await reproduccion(voice)
+        await rutinaCompleta()
 
         print(bad == 0 ? "\nTODO BIEN: el audio funciona de punta a punta" : "\nMAL: \(bad) comprobación(es) fallaron")
     }
@@ -105,14 +106,57 @@ enum VozTest {
         check(a.peak > 0.15, String(format: "el orbe recibió volumen real (pico %.2f)", a.peak))
 
         let b = await decir(voice, [.text("Buenos días, señor. Tiene tres tareas pendientes y una vencida.")])
-        check(!b.engines.isEmpty && b.engines.allSatisfy { $0 == "xtts" }, "texto con datos sonó con: \(b.engines) (todo debe ser xtts)")
+        let esperado = (VoiceService.voiceMode == .ultron && ProcessInfo.processInfo.environment["JARVIS_SIN_INTERNET"] == nil) ? "alvaro" : "xtts"
+        check(!b.engines.isEmpty && b.engines.allSatisfy { $0 == esperado }, "texto con datos sonó con: \(b.engines) (todo debe ser \(esperado))")
         check(b.first >= 0, String(format: "empezó a sonar en %.2f s", b.first))
         check(b.peak > 0.15, String(format: "el orbe recibió volumen real (pico %.2f)", b.peak))
 
         let c = await decir(voice, [.phrase(Phrases.greetings[1]), .text("Tiene tres tareas pendientes. Lo más urgente: el informe."), .phrase(Phrases.musicPrompt)])
-        check(c.engines.first == "ultron:saludo-2" && c.engines.last == "ultron:musica" && c.engines.contains("xtts"),
+        check(c.engines.first == "ultron:saludo-2" && c.engines.last == "ultron:musica" && c.engines.contains(esperado),
               "rutina (saludo + resumen + pregunta) sonó en orden con: \(c.engines)")
         check(!c.engines.contains("piper"), "ninguna parte salió con Piper (la voz aguda de respaldo)")
         print(String(format: "  duración total de la secuencia: %.1f s", c.total))
     }
+
+    // MARK: 3. La conversación de la mañana, de punta a punta
+
+    static func esperarSilencio(_ m: AppModel) async {
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        while m.voice.speaking { try? await Task.sleep(nanoseconds: 300_000_000) }
+    }
+
+    /// Con tus tareas y tu agenda reales: Jarvis abre el día hablando, y las respuestas (escritas, sin micrófono)
+    /// recorren el guion. No abre Spotify (se contesta «no») ni escribe nada en tus tareas.
+    static func rutinaCompleta() async {
+        print("\n== 3. La rutina de la mañana, de punta a punta (tus datos reales; respuestas escritas) ==")
+        let m = AppModel()
+        m.tasks.load()
+        await m.calendar.load()
+        let now = Clock.now
+        let slots = m.calendar.access == .granted ? FreeSlots.compute(events: m.calendar.events, day: now, now: now) : []
+        let esperada = DayBrief.suggestion(now: now, tasks: m.tasks.tasks, slots: slots)
+        let antes = m.tasks.tasks.map { "\($0.rid)|\($0.title)|\($0.done)|\($0.priority)|\($0.due.map { "\($0)" } ?? "-")" }
+
+        m.run(m.routine.beginDay())
+        check(m.routine.step == .askMusic, "al abrir el día queda esperando la respuesta de la playlist")
+        check(m.chat.contains { $0.text.hasPrefix("Hoy es ") }, "el resumen del día quedó escrito en la pantalla")
+        await esperarSilencio(m)
+
+        m.input = "no"; m.sendMessage(byVoice: false)
+        check(m.routine.step == .askStart, "contestar «no» a la playlist lleva a «¿con qué comenzamos?»")
+        let pregunta = m.chat.last?.text ?? ""
+        check(pregunta.contains("¿Con qué comenzamos hoy?") || esperada == nil, "la pregunta quedó en pantalla: «\(pregunta.prefix(90))…»")
+        if let e = esperada { check(pregunta.contains(e.title), "la pregunta propone la tarea «\(e.title)»") }
+        await esperarSilencio(m)
+
+        m.input = "sí"; m.sendMessage(byVoice: false)
+        check(!m.routine.isActive, "al aceptar, la rutina termina")
+        if let e = esperada {
+            check(m.tasks.lastTouchedRid == e.rid, "«\(e.title)» quedó como la tarea de ahora (a ella se refiere «ya terminé»)")
+        }
+        await esperarSilencio(m)
+        let despues = m.tasks.tasks.map { "\($0.rid)|\($0.title)|\($0.done)|\($0.priority)|\($0.due.map { "\($0)" } ?? "-")" }
+        check(antes == despues && !m.tasks.writing && m.tasks.undoCount == 0, "tus tareas quedaron exactamente igual (nada se escribió)")
+    }
 }
+

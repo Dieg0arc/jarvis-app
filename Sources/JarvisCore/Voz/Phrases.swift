@@ -53,6 +53,7 @@ public enum Phrases {
     public static let question = Phrase("pregunta", "Bueno, ¿con qué comenzamos hoy: con trabajo, o quiere hacer páginas?")
     public static let questionRepeat = Phrase("pregunta-repite", "Perdone, no le entendí. ¿Trabajo, o páginas?")
     public static let cancel = Phrase("cancelar", "Okay, señor.")
+    public static let stayHere = Phrase("aqui-estare", "Entendido, señor. Aquí estaré cuando me necesite.")
 
     // Para contestar al instante mientras el modelo piensa (la voz de Jarvis responde después)
     public static let ackCommand: [Phrase] = [
@@ -65,7 +66,7 @@ public enum Phrases {
     ]
 
     public static var all: [Phrase] {
-        [wake, presence, confirmRepeat] + greetings + [musicPrompt, musicRepeat, question, questionRepeat, cancel]
+        [wake, presence, confirmRepeat] + greetings + [musicPrompt, musicRepeat, question, questionRepeat, cancel, stayHere]
             + ackCommand + ackThinking
     }
 

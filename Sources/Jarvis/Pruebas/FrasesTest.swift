@@ -36,6 +36,27 @@ enum FrasesTest {
         print(bad == 0 ? "todas las frases tienen audio válido" : "MAL: \(bad) frase(s) sin audio válido")
     }
 
+    /// JARVIS_SELFTEST=dia: muestra lo que Jarvis te diría AHORA con tus tareas y tu agenda reales (solo lectura, sin voz).
+    static func dia() async {
+        let tasks = TaskStore()
+        tasks.load()
+        let cal = CalendarStore()
+        await cal.load()
+        let now = Clock.now
+        let pending = tasks.tasks.filter { !$0.done }
+        let slots = cal.access == .granted ? FreeSlots.compute(events: cal.events, day: now, now: now) : []
+        print("calendario: \(cal.access) | eventos hoy: \(cal.events.count) | tareas pendientes: \(pending.count)\n")
+        print("== Lo que dice al abrir el día ==")
+        print(DayBrief.spoken(now: now, tasks: pending, events: cal.events, calendar: cal.access, slots: slots))
+        print("\n== Y luego pregunta ==")
+        let s = DayBrief.suggestion(now: now, tasks: pending, slots: slots)
+        if case .text(let q) = DayBrief.startQuestion(s) { print(q) } else { print("(la pregunta de siempre: trabajo o páginas)") }
+        print("\n== Respuestas directas, sin modelo ==")
+        for q in ["¿qué hora es?", "¿cuál es mi tarea más urgente?", "¿tengo algo vencido?", "¿cuántas tareas tengo?", "¿qué reuniones tengo?", "¿cuándo estoy libre?"] {
+            print("  «\(q)» → \(QuickAnswers.answer(q, now: now, tasks: tasks.tasks, events: cal.events, calendar: cal.access, slots: slots) ?? "(modelo)")")
+        }
+    }
+
     /// (duración en segundos, volumen RMS) leyendo el archivo; sin reproducir nada.
     static func measure(_ url: URL) -> (Double, Double)? {
         guard let f = try? AVAudioFile(forReading: url) else { return nil }

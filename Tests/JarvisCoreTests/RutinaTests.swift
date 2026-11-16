@@ -57,7 +57,7 @@ struct RutinaGuionTests {
         #expect(r.step == .askMusic)
 
         #expect(r.hear("sí") == [.open([.playlist]), .say([.phrase(Phrases.question)]), .expectAnswer])
-        #expect(r.step == .askChoice)
+        #expect(r.step == .askStart)
 
         #expect(r.hear("trabajo") == [.open([.meet]), .finish])
         #expect(!r.isActive)
@@ -107,7 +107,7 @@ struct RutinaGuionTests {
         _ = r.hear("sí", greeting: saludo)
         #expect(r.silence() == [.say([.phrase(Phrases.musicRepeat)]), .expectAnswer])
         #expect(r.silence() == [.say([.phrase(Phrases.question)]), .expectAnswer])   // sin abrir nada
-        #expect(r.step == .askChoice)
+        #expect(r.step == .askStart)
     }
 
     @Test("el silencio en la última pregunta la termina")

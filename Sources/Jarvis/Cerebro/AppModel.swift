@@ -82,7 +82,8 @@ final class AppModel: ObservableObject {
 
     /// Se llama una vez cuando aparece la pantalla: enciende la voz, lee tareas y agenda y saluda.
     func start() {
-        voice.startXTTS()
+        // La voz local pesa ~3,4 GB: solo se enciende al abrir la app si es la que se va a usar; si no, cuando haga falta de respaldo.
+        if VoiceService.voiceMode == .local { voice.startXTTS() }
         voice.onFinal = { [weak self] text in
             guard let self else { return }
             self.input = text
