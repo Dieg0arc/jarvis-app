@@ -1,3 +1,4 @@
+import EventKit
 import Foundation
 import JarvisCore
 
@@ -84,6 +85,39 @@ enum SondaTest {
         let despues = m.tasks.tasks.map { "\($0.rid)|\($0.title)|\($0.done)|\($0.due.map { "\($0)" } ?? "-")" }
         check(antes == despues && !m.tasks.writing && m.tasks.undoCount == 0, "tus tareas quedaron exactamente igual (nada se escribió)")
         print(bad == 0 ? "\nTODO BIEN: Jarvis se comporta como se acordó" : "\nMAL: \(bad) comprobación(es) fallaron")
+    }
+
+    /// JARVIS_SELFTEST=enlaces: ¿dónde traen el enlace de la llamada tus reuniones? Solo lectura; NO imprime títulos ni notas.
+    static func enlaces() async {
+        let store = EKEventStore()
+        let ok = (try? await store.requestFullAccessToEvents()) ?? false
+        guard ok else { print("sin permiso de calendario"); return }
+        let now = Date()
+        let end = now.addingTimeInterval(14 * 86400)
+        let events = store.events(matching: store.predicateForEvents(withStart: now, end: end, calendars: nil)).filter { !$0.isAllDay }
+        func hosts(_ s: String?) -> [String] {
+            guard let s else { return [] }
+            let re = try? NSRegularExpression(pattern: #"https?://[^\s<>"')\]]+"#)
+            return (re?.matches(in: s, range: NSRange(s.startIndex..., in: s)) ?? []).compactMap { m in
+                Range(m.range, in: s).flatMap { URL(string: String(s[$0]))?.host }
+            }
+        }
+        var campos: [String: Int] = [:], sitios: [String: Int] = [:]
+        var conEnlace = 0
+        for e in events {
+            var halladoEn: [String] = []
+            if let u = e.url?.host { halladoEn.append("url"); sitios[u, default: 0] += 1 }
+            let h1 = hosts(e.location); if !h1.isEmpty { halladoEn.append("ubicación"); h1.forEach { sitios[$0, default: 0] += 1 } }
+            let h2 = hosts(e.notes); if !h2.isEmpty { halladoEn.append("notas"); h2.forEach { sitios[$0, default: 0] += 1 } }
+            if !halladoEn.isEmpty { conEnlace += 1 }
+            for c in halladoEn { campos[c, default: 0] += 1 }
+        }
+        print("eventos con hora en los próximos 14 días: \(events.count) | con algún enlace: \(conEnlace)")
+        print("dónde está el enlace: \(campos.isEmpty ? "(en ninguno)" : campos.map { "\($0.key)=\($0.value)" }.sorted().joined(separator: ", "))")
+        print("sitios de esos enlaces: \(sitios.isEmpty ? "(ninguno)" : sitios.sorted { $0.value > $1.value }.map { "\($0.key)×\($0.value)" }.joined(separator: ", "))")
+        let porHora = Dictionary(grouping: events) { Calendar.current.component(.hour, from: $0.startDate) }
+        print("horas de inicio más comunes: \(porHora.sorted { $0.value.count > $1.value.count }.prefix(4).map { "\($0.key):00×\($0.value.count)" }.joined(separator: ", "))")
+        print("calendarios con eventos: \(Set(events.compactMap { $0.calendar?.title }).count)")
     }
 
     static func run() async {
