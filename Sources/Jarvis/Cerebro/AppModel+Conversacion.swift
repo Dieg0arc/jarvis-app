@@ -59,7 +59,7 @@ extension AppModel {
         }
 
         // QUÉ hacer con la frase lo deciden reglas en código (Router), no el modelo: una tarea solo se crea si lo pides.
-        let route = Router.decide(q, hasRecentContext: focus != nil)
+        let route = Router.decide(q, hasRecentContext: focus != nil, projects: ProjectsFile.load() ?? ProjectBook())
         func say(_ text: String) { chat.append(ChatMessage(role: .assistant, text: text)) }
 
         // Controlar a Jarvis: no queda escrito en el chat.
@@ -76,6 +76,21 @@ extension AppModel {
         }
         voice.stopSpeaking()
         chat.append(ChatMessage(role: .user, text: q))
+
+        // Si acabo de preguntar «¿Guardo el proyecto…?», tu «sí» o «no» es la respuesta. Otra cosa: se olvida la propuesta.
+        if let draft = pendingProject {
+            pendingProject = nil
+            switch MorningRoutine.yesNo(q) {
+            case .yes?:
+                say(saveProject(draft))
+                return
+            case .no?:
+                say("Entendido, señor. No lo guardo.")
+                return
+            case nil:
+                break
+            }
+        }
 
         // Si acabo de preguntar «¿de IA o del gym?», lo que contestes se toma como la respuesta.
         if awaitingNewsKind {
@@ -112,6 +127,10 @@ extension AppModel {
         if case .ultron = route { opensSomething = true }
         if case .news = route { opensSomething = true }
         if case .newsAsk = route { opensSomething = true }      // «novedades del gym» no es «¿qué me toca en el gym?»
+        switch route {                                          // tus proyectos tampoco son preguntas de la libreta
+        case .teachProject, .openProject, .askProject: opensSomething = true
+        default: break
+        }
         if !opensSomething, let book = liveLife, let a = LifeAnswers.answer(q, now: now, book: book) {
             say(a)
             return
@@ -142,6 +161,12 @@ extension AppModel {
         case .newsAsk:
             awaitingNewsKind = true
             say(News.whichOne)
+        case .teachProject(let draft):
+            say(askToSaveProject(draft))               // pregunta «¿lo guardo?»; no escribe nada hasta tu «sí»
+        case .openProject(let project):
+            say(openProject(project))                  // abre solo enlaces https que tú le enseñaste
+        case .askProject(let name):
+            say(ProjectTalk.unknown(name))
         case .cantDo:
             say(Router.cantDoMessage)
         case .smallTalk:

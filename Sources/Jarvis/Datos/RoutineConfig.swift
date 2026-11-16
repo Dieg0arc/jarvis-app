@@ -66,6 +66,16 @@ struct RoutineConfig {
         }
     }
 
+    /// Abre los enlaces de un proyecto (solo https, máximo 12) en el navegador de routine.json. Devuelve cuántos abrió.
+    func openLinks(_ urls: [String]) -> Int {
+        let valid = Array(urls.filter { Self.isValidWebURL($0) }.prefix(ProjectBook.maxLinks))
+        if ProcessInfo.processInfo.environment["JARVIS_SIN_ABRIR"] != nil {
+            Self.abiertoEnPruebas.append(contentsOf: valid)
+            return valid.count
+        }
+        return valid.filter { openWeb($0) }.count
+    }
+
     private func openWeb(_ url: String?) -> Bool {
         guard let url, Self.isValidWebURL(url) else { return false }
         let p = Process()

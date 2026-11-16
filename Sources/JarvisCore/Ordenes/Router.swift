@@ -31,6 +31,12 @@ public enum Router {
         case askToNote(String)
         /// Completar o editar una tarea que ya existe.
         case taskOrder
+        /// Te enseña un proyecto («tengo un proyecto que se llama X, estos son los links…»): se pregunta antes de guardar.
+        case teachProject(ProjectDraft)
+        /// «Voy a trabajar en X» (un proyecto que ya conoce): abre sus enlaces.
+        case openProject(Proyecto)
+        /// «Voy a trabajar en X» pero no conoce X: ofrece aprenderlo.
+        case askProject(String)
     }
 
     static func words(_ s: String) -> [String] { MorningRoutine.words(s) }
@@ -84,7 +90,7 @@ public enum Router {
 
     // MARK: Decidir
 
-    public static func decide(_ text: String, hasRecentContext: Bool = false) -> Route {
+    public static func decide(_ text: String, hasRecentContext: Bool = false, projects: ProjectBook = ProjectBook()) -> Route {
         let t = spaced(text)
         let w = words(text)
         guard !w.isEmpty else { return .chat }
@@ -117,6 +123,10 @@ public enum Router {
         if let kind = News.request(text) { return .news(kind) }
         if News.needsKind(text) { return .newsAsk }
 
+        // Te enseña un proyecto con sus enlaces («tengo un proyecto que se llama X…»). Va ANTES de crear tareas:
+        // «agrega este link a X» tiene un verbo de crear, pero no es una tarea.
+        if let draft = ProjectTalk.teach(text, book: projects) { return .teachProject(draft) }
+
         // 3) Crear una tarea: SOLO si lo pides explícito
         if createCue(t, w) && !isQuestion {
             // «agrega esta canción a mi playlist» no es una tarea
@@ -128,6 +138,13 @@ public enum Router {
         if !isQuestion || isPolite {
             if has(t, orderPhrases) { return .taskOrder }
             if hasRecentContext, !Intent.isQuestion(text), has(t, followUpWords) { return .taskOrder }
+        }
+
+        // 4b) «Voy a trabajar en Fingest»: abre los enlaces del proyecto que le enseñaste. Va DESPUÉS de crear tareas:
+        //     «anota hacer el documento de Fingest» sigue siendo una tarea.
+        if !isQuestion {
+            if ProjectTalk.wantsToWork(text), let project = projects.find(in: text) { return .openProject(project) }
+            if projects.find(in: text) == nil, let name = ProjectTalk.unknownWorkName(text) { return .askProject(name) }
         }
 
         // 5) «Tengo que llamar al banco»: no es una orden, se pregunta

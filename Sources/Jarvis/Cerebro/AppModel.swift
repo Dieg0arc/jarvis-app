@@ -28,6 +28,8 @@ final class AppModel: ObservableObject {
     var routineToken = 0
     /// Jarvis preguntó «¿novedades de IA o del gym?» y espera que le contestes en el chat.
     var awaitingNewsKind = false
+    /// Jarvis entendió que le enseñas un proyecto y preguntó «¿lo guardo?»: espera tu «sí» o «no» (ver AppModel+Proyectos.swift).
+    var pendingProject: ProjectDraft?
     /// La rutina hablada (tu día, «¿con qué comenzamos?», novedades) ya se hizo desde que abriste la app.
     var spokenDayDone = false
     /// Tu libreta personal: cobros, clases, gimnasio (ver AppModel+Vida.swift). Nil si no hay vida.json.

@@ -25,7 +25,8 @@ public enum Wake {
         Intent.fold(s).lowercased().filter { $0.isLetter || $0.isNumber }
     }
 
-    private static func distance(_ a: [Character], _ b: [Character]) -> Int {
+    /// Cuántas letras hay que cambiar para pasar de una palabra a otra (sirve para «Fingest» ≈ «Finguest»).
+    static func distance(_ a: [Character], _ b: [Character]) -> Int {
         if a.isEmpty { return b.count }
         if b.isEmpty { return a.count }
         var prev = Array(0...b.count)
