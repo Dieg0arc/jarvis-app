@@ -21,9 +21,19 @@ extension AppModel {
             return
         }
         if !forShot { UserDefaults.standard.set(today, forKey: key) }
-        await runBriefing(waitForTasks: true)
         // Además de escribirlo, Jarvis te lo CUENTA: saludo, tu día y la primera pregunta (como hacía Ultron).
-        if !forShot, ProcessInfo.processInfo.environment["JARVIS_SELFTEST"] == nil { startSpokenDay() }
+        // No espera a la lectura completa de Recordatorios (a veces pasa de un minuto): da hasta 6 s a los datos frescos
+        // y, si no llegan, habla con lo último que tenía guardado.
+        if !forShot, ProcessInfo.processInfo.environment["JARVIS_SELFTEST"] == nil {
+            Task { await spokenDayWhenReady() }
+        }
+        await runBriefing(waitForTasks: true)
+    }
+
+    private func spokenDayWhenReady() async {
+        for _ in 0..<20 where tasks.loading { try? await Task.sleep(nanoseconds: 300_000_000) }
+        await calendar.load()
+        startSpokenDay()
     }
 
     /// Agenda + tareas al instante (sin modelo) y, aparte, el plan que redacta el modelo.

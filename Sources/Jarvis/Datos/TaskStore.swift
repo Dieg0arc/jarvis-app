@@ -50,8 +50,10 @@ final class TaskStore: ObservableObject {
         guard !loading else { return }
         loading = true
         error = nil
+        let started = Date()
         Task {
             let failure = await Self.runExport()
+            Perf.log("lectura-recordatorios", started, failure == nil ? "ok" : "con-error")
             self.load()
             self.error = failure
             self.loading = false
