@@ -12,6 +12,80 @@ enum SondaTest {
         "qué tengo hoy", "apaga el micrófono",
     ]
 
+    /// JARVIS_SELFTEST=conversacion JARVIS_SIN_ABRIR=1: manda frases por el MISMO sendMessage que usa la ventana y revisa
+    /// qué queda en pantalla. No abre nada de verdad y no escribe en tus tareas (solo hay tarjetas, que nadie confirma).
+    static var bad = 0
+    static func check(_ ok: Bool, _ text: String) { if !ok { bad += 1 }; print("  \(ok ? "ok " : "MAL") \(text)") }
+
+    static func conversacion() async {
+        let m = AppModel()
+        m.tasks.load()
+        await m.calendar.load()
+        await m.jarvis.checkStatus()
+        let antes = m.tasks.tasks.map { "\($0.rid)|\($0.title)|\($0.done)|\($0.due.map { "\($0)" } ?? "-")" }
+        print("modelo: \(m.jarvis.model) | en línea: \(m.jarvis.online) | tareas: \(m.tasks.tasks.count)\n")
+
+        func decir(_ frase: String) async -> (texto: String, tarjeta: Proposal?, abierto: [String]) {
+            RoutineConfig.abiertoEnPruebas = []
+            let n = m.chat.count
+            m.input = frase
+            m.sendMessage(byVoice: false)
+            for _ in 0..<200 {                         // hasta ~40 s por si interviene el modelo
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                if m.chat.count > n + 1, !m.jarvis.thinking { break }
+            }
+            let nuevos = m.chat.dropFirst(n + 1)
+            let ultimo = nuevos.last
+            return (ultimo?.text ?? "", nuevos.compactMap { $0.proposal }.first, RoutineConfig.abiertoEnPruebas)
+        }
+
+        var tarjetas = 0
+        print("== Funciones de Ultron: «ya lo hago» ==")
+        var r = await decir("reproduce mi playlist")
+        check(r.abierto == ["playlist"] && r.tarjeta == nil && r.texto.contains("Reproduciendo"), "«reproduce mi playlist» → abre \(r.abierto), dice «\(r.texto)», tarjeta: \(r.tarjeta == nil ? "ninguna" : "SÍ")")
+        r = await decir("empecemos con trabajo")
+        check(r.abierto == ["meet"] && r.tarjeta == nil, "«empecemos con trabajo» → abre \(r.abierto), dice «\(r.texto)»")
+        r = await decir("abre las páginas")
+        check(r.abierto == ["webture", "github"] && r.tarjeta == nil, "«abre las páginas» → abre \(r.abierto), dice «\(r.texto)»")
+        r = await decir("empecemos con campañas web")
+        check(r.abierto == ["webture", "github"] && r.tarjeta == nil, "«empecemos con campañas web» → abre \(r.abierto)")
+
+        print("\n== Lo que no puede: «no puedo hacer eso» ==")
+        for f in ["abre spotify", "envía un correo a juan", "pausa la música"] {
+            r = await decir(f)
+            check(r.texto.contains("todavía no puedo") && r.tarjeta == nil && r.abierto.isEmpty, "«\(f)» → «\(r.texto.prefix(60))…»")
+        }
+
+        print("\n== Conversación: sabe de ti, no vuelca tareas ==")
+        let titulos = m.tasks.tasks.map { $0.title }
+        for f in ["cómo estás", "hola", "gracias"] {
+            r = await decir(f)
+            check(r.tarjeta == nil && !titulos.contains(where: { r.texto.contains($0) } ) || f == "hola", "«\(f)» → «\(r.texto)»")
+        }
+        r = await decir("qué puedes hacer")
+        check(r.texto.contains("playlist") && r.texto.contains("tareas"), "«qué puedes hacer» → «\(r.texto.prefix(90))…»")
+        r = await decir("cuéntame un chiste")
+        check(r.tarjeta == nil && !r.texto.isEmpty && !r.texto.hasPrefix("{"), "«cuéntame un chiste» → «\(r.texto.prefix(100))»")
+        r = await decir("cuál es mi tarea más urgente")
+        check(r.texto.hasPrefix("Le sugiero"), "«cuál es mi tarea más urgente» → «\(r.texto)»")
+
+        print("\n== Tareas: solo cuando lo pides explícito (y siempre con tarjeta) ==")
+        r = await decir("regístrame esa tarea")
+        check(r.tarjeta == nil && r.texto.contains("¿Cómo se llama la tarea"), "«regístrame esa tarea» → pregunta el nombre: «\(r.texto)»")
+        r = await decir("tengo que llamar al banco")
+        check(r.tarjeta == nil && r.texto.contains("¿Lo anoto como tarea"), "«tengo que llamar al banco» → «\(r.texto)»")
+        r = await decir("anota comprar café")
+        if r.tarjeta != nil { tarjetas += 1 }
+        check(r.tarjeta?.kind == .create && r.tarjeta?.title?.lowercased().contains("café") == true && r.tarjeta?.due == nil,
+              "«anota comprar café» → tarjeta de crear «\(r.tarjeta?.title ?? "—")» sin fecha inventada (\(r.tarjeta?.due ?? "sin fecha"))")
+
+        let totalTarjetas = m.chat.compactMap { $0.proposal }.count
+        check(totalTarjetas == 1, "en toda la conversación solo hubo \(totalTarjetas) tarjeta (esperada: 1, la de «anota comprar café»)")
+        let despues = m.tasks.tasks.map { "\($0.rid)|\($0.title)|\($0.done)|\($0.due.map { "\($0)" } ?? "-")" }
+        check(antes == despues && !m.tasks.writing && m.tasks.undoCount == 0, "tus tareas quedaron exactamente igual (nada se escribió)")
+        print(bad == 0 ? "\nTODO BIEN: Jarvis se comporta como se acordó" : "\nMAL: \(bad) comprobación(es) fallaron")
+    }
+
     static func run() async {
         let env = ProcessInfo.processInfo.environment["JARVIS_SONDA"]
         let frases = env?.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) } ?? frasesPorDefecto
@@ -26,37 +100,36 @@ enum SondaTest {
         let now = Clock.now
         let numbered = tasks.tasks.filter { !$0.done }
         for q in frases {
-            var paso = ""
+            // Es el mismo orden que usa la app: rutina → borrar → resumen → respuestas directas → Router.
             if MorningRoutine.isPresence(q) { print("«\(q)»\n   → la rutina de la mañana\n"); continue }
-            if QuickAnswers.answer(q, now: now, tasks: tasks.tasks, events: cal.events, calendar: cal.access) != nil {
-                print("«\(q)»\n   → respuesta directa del código (sin modelo)\n"); continue
-            }
             if Intent.isDelete(q) { print("«\(q)»\n   → rechazo de borrado\n"); continue }
             if Intent.isBriefing(q) { print("«\(q)»\n   → resumen del día\n"); continue }
-            let heuristic = Intent.isCommand(q, hasRecentContext: false)
-            paso += "palabras de orden: \(heuristic ? "SÍ" : "no")"
-            var isOrder = heuristic
-            if !isOrder && !Intent.isQuestion(q) {
-                if let r = try? await jarvis.chat(q, history: [], system: RouterPrompt.system, json: true) {
-                    isOrder = RouterPrompt.isOrder(r)
-                    paso += " | el modelo la clasifica como \(isOrder ? "ORDEN" : "charla")"
-                }
-            } else if !isOrder {
-                paso += " | es pregunta → charla"
+            if let a = QuickAnswers.answer(q, now: now, tasks: tasks.tasks, events: cal.events, calendar: cal.access) {
+                print("«\(q)»\n   → respuesta directa del código: «\(a.prefix(150))»\n"); continue
             }
-            print("«\(q)»\n   \(paso)")
-            if isOrder {
+            let route = Router.decide(q, hasRecentContext: false)
+            print("«\(q)»")
+            switch route {
+            case .control(let c): print("   → control: \(c)")
+            case .ultron(let links, let reply): print("   → YA LO HAGO: abre \(links.map { $0.rawValue }) y dice «\(reply)»")
+            case .cantDo: print("   → NO PUEDO: «\(Router.cantDoMessage.prefix(90))…»")
+            case .smallTalk: print("   → cortesía: «\(SmallTalk.answer(q, now: now, tasks: tasks.tasks) ?? "")»")
+            case .askToNote(let r): print("   → pregunta si anotarlo: «¿Lo anoto como tarea, señor? Dígame «anota \(r)».»")
+            case .createTask(let hasTitle) where !hasTitle: print("   → pregunta el nombre: «¿Cómo se llama la tarea, señor?»")
+            case .createTask, .taskOrder:
+                let allow: Set<Proposal.Kind> = route == .taskOrder ? [.complete, .update] : [.create]
                 let system = ActionPrompt.build(now: now, tasks: numbered, writable: tasks.writable)
                 let reply = (try? await jarvis.chat(q, history: [ChatMessage(role: .user, text: q)], system: system, json: true)) ?? "(sin respuesta)"
                 switch ActionParser.interpret(reply: reply, numbered: numbered, writable: tasks.writable,
-                                              relativeDue: Intent.relativeDue(q, now: now), userText: q, now: now) {
-                case .proposal(let p): print("   → TARJETA para confirmar: \(p.headline) | \(p.lines.joined(separator: " | "))")
+                                              relativeDue: Intent.relativeDue(q, now: now), userText: q, now: now, allow: allow) {
+                case .proposal(let p): print("   → TARJETA para confirmar (\(route == .taskOrder ? "editar" : "crear")): \(p.headline) | \(p.lines.joined(separator: " | "))")
                 case .text(let t): print("   → texto: \(t.prefix(140))")
                 }
-            } else {
-                let system = ChatPrompt.system(useTasks: true, tasks: tasks.tasks, events: cal.events, calendarGranted: cal.access == .granted, now: now)
-                let reply = (try? await jarvis.chat(q, history: [], system: system)) ?? "(sin respuesta)"
-                print("   → responde: «\(reply.prefix(200))»")
+            case .chat:
+                let ctx = Router.needsDayContext(q)
+                let system = ChatPrompt.system(useTasks: ctx, tasks: tasks.tasks, events: cal.events, calendarGranted: cal.access == .granted, now: now)
+                let reply = (try? await jarvis.chat(q, history: [ChatMessage(role: .user, text: q)], system: system)) ?? "(sin respuesta)"
+                print("   → charla con el modelo (\(ctx ? "con" : "sin") tus tareas): «\(reply.prefix(220))»")
             }
             print()
         }

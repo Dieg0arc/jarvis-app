@@ -35,45 +35,22 @@ extension AppModel {
 
     func send() { sendMessage(byVoice: false) }
 
+    /// Lo que se dice después de pensar: nunca se muestra JSON crudo.
+    private static func humanized(_ t: String) -> String {
+        t.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("{") ? "No supe cómo ayudarle con eso, señor." : t
+    }
+
     func sendMessage(byVoice: Bool) {
         let q = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
-        // La rutina de la mañana no usa el modelo (responde con frases guardadas), así que va antes de las demás comprobaciones.
+        // La rutina de la mañana no usa el modelo (responde con frases guardadas), así que va primero.
         if routineHandles(q) { input = ""; return }
-        // Preguntas directas sobre tu día (qué hora es, tu tarea más urgente, tus eventos…): las contesta el código con
-        // tus datos reales, al instante y sin inventar nada. No necesitan el modelo.
-        let nowQ = Clock.now
-        let slotsQ = calendar.access == .granted ? FreeSlots.compute(events: calendar.events, day: nowQ, now: nowQ) : []
-        if let a = QuickAnswers.answer(q, now: nowQ, tasks: tasks.tasks, events: calendar.events,
-                                       calendar: calendar.access, slots: slotsQ) {
-            voice.replyByVoice = byVoice
-            input = ""
-            chat.append(ChatMessage(role: .user, text: q))
-            chat.append(ChatMessage(role: .assistant, text: a))
-            return
-        }
-        guard jarvis.online, !jarvis.thinking else { return }
+
         voice.replyByVoice = byVoice
-        voice.stopSpeaking()
         input = ""
-        chat.append(ChatMessage(role: .user, text: q))
-
-        if Intent.isBriefing(q) {
-            if byVoice { ackByVoice(command: false) }
-            Task { await runBriefing(waitForTasks: false) }
-            return
-        }
-
-        // Borrar nunca se hace: se responde directo, sin consultar al modelo.
-        if Intent.isDelete(q) {
-            chat.append(ChatMessage(role: .assistant, text: "No puedo borrar tareas. Sí puedo marcarlas como completadas, o puedes borrarlas tú en Recordatorios."))
-            return
-        }
-
-        // Órdenes (crear, completar, editar): el modelo solo traduce la frase a una propuesta,
-        // y nada se escribe hasta que confirmes la tarjeta.
-        // La última tarea creada o cambiada (hace menos de 15 min): a ella se refiere "márcalo", "ponle…".
+        let now = Clock.now
         let numbered = tasks.tasks.filter { !$0.done }
+        // La última tarea creada o cambiada (hace menos de 15 min): a ella se refiere «márcalo», «ponle…».
         var focus: (number: Int, title: String)? = nil
         if let rid = tasks.lastTouchedRid, let at = tasks.lastTouchedAt,
            Date().timeIntervalSince(at) < 900,
@@ -81,33 +58,83 @@ extension AppModel {
             focus = (i + 1, numbered[i].title)
         }
 
-        let heuristic = Intent.isCommand(q, hasRecentContext: focus != nil)
-        // Por voz, contesta al instante con una frase guardada mientras el modelo piensa (~2,5 s).
-        if byVoice { ackByVoice(command: heuristic) }
-        let history = chat
-        Task {
-            let started = Date()
-            // Si las palabras no lo delatan, el modelo decide si es una orden o solo charla:
-            // así no hace falta hablar «en formato».
-            var isOrder = heuristic
-            if !isOrder && !Intent.isQuestion(q) {
-                if let r = try? await jarvis.chat(q, history: [], system: RouterPrompt.system, json: true) {
-                    isOrder = RouterPrompt.isOrder(r)
-                }
-                Perf.log("decidir-orden-o-charla", started)
+        // QUÉ hacer con la frase lo deciden reglas en código (Router), no el modelo: una tarea solo se crea si lo pides.
+        let route = Router.decide(q, hasRecentContext: focus != nil)
+        func say(_ text: String) { chat.append(ChatMessage(role: .assistant, text: text)) }
+
+        // Controlar a Jarvis: no queda escrito en el chat.
+        if case .control(let c) = route {
+            switch c {
+            case .silence: voice.stopSpeaking()
+            case .micOff:
+                if voice.active { voice.toggle() }
+                voice.stopSpeaking()
+                chat.append(ChatMessage(role: .user, text: q))
+                say("Micrófono apagado, señor.")
             }
-            if isOrder {
-                await runOrder(q, numbered: numbered, focus: focus)
-            } else {
-                await runChat(q, history: history)
+            return
+        }
+        voice.stopSpeaking()
+        chat.append(ChatMessage(role: .user, text: q))
+
+        // Borrar nunca se hace: se responde directo.
+        if Intent.isDelete(q) {
+            say("No puedo borrar tareas, señor. Sí puedo marcarlas como completadas, o puede borrarlas usted en Recordatorios.")
+            return
+        }
+        if Intent.isBriefing(q) {
+            if byVoice { ackByVoice(command: false) }
+            Task { await runBriefing(waitForTasks: false) }
+            return
+        }
+        // Preguntas directas sobre tu día: las contesta el código con tus datos reales, al instante y sin inventar.
+        let slots = calendar.access == .granted ? FreeSlots.compute(events: calendar.events, day: now, now: now) : []
+        if let a = QuickAnswers.answer(q, now: now, tasks: tasks.tasks, events: calendar.events, calendar: calendar.access, slots: slots) {
+            say(a)
+            return
+        }
+
+        switch route {
+        case .control:
+            return
+        case .ultron(let links, let reply):
+            // «Ya lo hago»: abre solo lo de la lista cerrada. No escribe nada en tus tareas, por eso no pide clic.
+            let config = RoutineConfig.load()
+            var failed = false
+            for l in links where !config.open(l) {
+                failed = true
+                voice.flash("No pude abrir «\(l.rawValue)»: revisa routine.json en openjarvis-local.")
             }
-            Perf.log("respuesta-completa", started, "orden=\(isOrder)")
+            say(failed ? "No pude abrirlo, señor. Revise la configuración de su rutina en routine.json." : reply)
+        case .cantDo:
+            say(Router.cantDoMessage)
+        case .smallTalk:
+            say(SmallTalk.answer(q, now: now, tasks: tasks.tasks) ?? Router.cantDoMessage)
+        case .askToNote(let rest):
+            say(rest.isEmpty ? "¿Quiere que lo anote como tarea, señor?" : "¿Lo anoto como tarea, señor? Dígame «anota \(rest)».")
+        case .createTask(let hasTitle) where !hasTitle:
+            say("¿Cómo se llama la tarea, señor? Dígame, por ejemplo: «anota comprar café».")
+        case .createTask, .taskOrder, .chat:
+            guard jarvis.online, !jarvis.thinking else {
+                say(jarvis.online ? "Un momento, señor, todavía estoy pensando." : "Mi cerebro está apagado, señor. Espere a que despierte.")
+                return
+            }
+            let isOrder = route != .chat
+            // Por voz, contesta al instante con una frase guardada mientras el modelo piensa (~2,5 s).
+            if byVoice { ackByVoice(command: isOrder) }
+            let history = chat.filter { !$0.text.isEmpty }
+            let allow: Set<Proposal.Kind> = route == .taskOrder ? [.complete, .update] : [.create]
+            Task {
+                let started = Date()
+                if isOrder { await runOrder(q, numbered: numbered, focus: focus, allow: allow) }
+                else { await runChat(q, history: history) }
+                Perf.log("respuesta-completa", started, "ruta=\(isOrder ? "orden" : "charla")")
+            }
         }
     }
 
-    /// Orden (crear, completar, editar): el modelo solo traduce la frase a una propuesta,
-    /// y nada se escribe hasta que confirmes la tarjeta.
-    private func runOrder(_ q: String, numbered: [TaskItem], focus: (number: Int, title: String)?) async {
+    /// Orden sobre tareas: el modelo solo traduce la frase a una propuesta, y nada se escribe hasta que confirmes la tarjeta.
+    private func runOrder(_ q: String, numbered: [TaskItem], focus: (number: Int, title: String)?, allow: Set<Proposal.Kind>) async {
         guard !tasks.writable.isEmpty else {
             chat.append(ChatMessage(role: .assistant, text: "No hay ninguna lista habilitada para modificar tareas."))
             return
@@ -118,11 +145,11 @@ extension AppModel {
         do {
             let reply = try await jarvis.chat(q, history: only, system: system, json: true)
             switch ActionParser.interpret(reply: reply, numbered: numbered, writable: writable,
-                                          relativeDue: Intent.relativeDue(q, now: Date()), userText: q) {
+                                          relativeDue: Intent.relativeDue(q, now: Date()), userText: q, allow: allow) {
             case .proposal(let p):
                 chat.append(ChatMessage(role: .assistant, text: "", proposal: p))
             case .text(let t):
-                chat.append(ChatMessage(role: .assistant, text: t))
+                chat.append(ChatMessage(role: .assistant, text: Self.humanized(t)))
             }
         } catch {
             chat.append(ChatMessage(role: .assistant, text: "No pude responder: \(error.localizedDescription)"))
@@ -132,15 +159,16 @@ extension AppModel {
     private func runChat(_ q: String, history: [ChatMessage]) async {
         let now = Clock.now
         let slots = calendar.access == .granted ? FreeSlots.compute(events: calendar.events, day: now, now: now) : []
-        let system = ChatPrompt.system(useTasks: useData, tasks: tasks.tasks, events: calendar.events,
+        // Tus tareas solo se le cuentan al modelo si la frase habla de tu día; si no, no las vuelca sin que se lo pidas.
+        let system = ChatPrompt.system(useTasks: useData && Router.needsDayContext(q), tasks: tasks.tasks, events: calendar.events,
                                        calendarGranted: calendar.access == .granted, now: now, slots: slots)
         do {
             let reply = try await jarvis.chat(q, history: history, system: system)
             if Intent.claimsAction(reply) {
                 // En charla libre no se escribe nada: no dejamos pasar un «ya lo hice» falso.
-                chat.append(ChatMessage(role: .assistant, text: "No cambié nada. Dime qué tarea y qué quieres cambiar, y te muestro una tarjeta para confirmar."))
+                chat.append(ChatMessage(role: .assistant, text: "No cambié nada, señor. Dígame qué tarea y qué quiere cambiar, y le muestro una tarjeta para confirmar."))
             } else {
-                chat.append(ChatMessage(role: .assistant, text: reply))
+                chat.append(ChatMessage(role: .assistant, text: Self.humanized(reply)))
             }
         } catch {
             chat.append(ChatMessage(role: .assistant, text: "No pude responder: \(error.localizedDescription)"))

@@ -34,7 +34,7 @@ Datos y voz viven aparte, en `~/Projects/openjarvis-local` (otro repositorio git
 |---|---|
 | Compilar la app | `./build.sh` (genera `Jarvis.app` aquí) |
 | Instalarla | `./install.sh` (la copia a `~/Applications`) |
-| Pruebas automáticas (63) | `./tools/test.sh` |
+| Pruebas automáticas (108) | `./tools/test.sh` |
 | Prueba de escritura | `JARVIS_SELFTEST=1 .build/debug/Jarvis` |
 | Prueba de comprensión (20 frases, usa el modelo) | `JARVIS_SELFTEST=chat .build/debug/Jarvis` |
 | Generar/revisar el audio de las frases de Ultron (única vez que usa internet) | `JARVIS_SELFTEST=frases .build/debug/Jarvis` |
@@ -90,7 +90,22 @@ sonaba «feo» y distinto. Se le advirtió dos veces y lo pidió sin reservas.
 - Por voz, contesta al instante con una frase guardada mientras el modelo piensa. Orbe: azul/ámbar al pensar/late con el volumen.
 - Ultron (`~/jarvis`) NO corre ni se enciende solo. No correr los dos a la vez: se pelearían por el micrófono.
 
-**Pruebas:** `./tools/test.sh` (86), `JARVIS_SELFTEST=voz` (AUDIO REAL: frases, Álvaro, respaldo sin internet con `JARVIS_SIN_INTERNET=1`,
+## Cómo decide Jarvis qué hacer con lo que dices (16-nov-2026)
+Antes decidía el modelo y casi todo salía «orden»; como solo conocía crear/completar/editar tareas, «reproduce mi playlist» acababa como
+«Crear tarea: Reproducir playlist» y se inventaba fechas. Ahora decide el **`Router`** (reglas en código, `Sources/JarvisCore/Ordenes/Router.swift`):
+rutina en marcha → borrar (se rechaza) → resumen → respuestas directas (`QuickAnswers`) → Router:
+- **«Ya lo hago»** (`ultron`): «reproduce/pon mi playlist», «pon música» → Spotify; «empecemos con/abre trabajo» → Meet; «abre las páginas / campañas web / webture / github» → Webture + GitHub. Sin tarjeta, solo destinos de `routine.json`.
+- **«No puedo hacer eso»** (`cantDo`): abrir otras apps, enviar correos, buscar, pausar música, subir volumen… Lo dice claro y recuerda qué sí puede.
+- **Crear tarea SOLO si lo pides explícito:** «crea/anota/apunta/agrega/registra…», «recuérdame…», «tengo esto pendiente: …». Sin nombre → pregunta «¿Cómo se llama la tarea?». «Tengo que llamar al banco» → pregunta «¿Lo anoto como tarea?». Siempre con tarjeta y clic. La fecha/prioridad/notas solo si las dijiste (el modelo las inventaba).
+- **Completar/editar** («ya terminé…», «marca…», «cambia…»): tarjeta con clic; una orden de editar nunca acaba creando.
+- **Cortesía** (`SmallTalk`): hola, cómo estás, gracias, adiós, quién eres, qué puedes hacer: las contesta el código al instante; si hay algo vencido o para hoy, lo dice en UNA línea («Por cierto, tiene una tarea vencida…»). No vuelca tus tareas.
+- **Control:** «cállate/silencio» (deja de hablar), «apaga el micrófono / deja de escucharme».
+- **Todo lo demás:** conversación con el modelo (chistes, explicaciones, consejos). Solo se le cuentan tus tareas si la frase habla de tu día. Nunca JSON crudo.
+Pendiente de que Diego confirme (se aplicó la recomendación): «campañas web» = páginas; «tengo que…» pregunta; música solo reproducir la playlist (sin pausar/siguiente/volumen); control de voz incluido.
+Herramientas: `JARVIS_SELFTEST=sonda` (por qué camino decide cada frase; solo lectura), `JARVIS_SIN_ABRIR=1 JARVIS_SELFTEST=conversacion` (la conversación completa por el mismo `sendMessage` de la ventana, sin abrir nada ni escribir).
+Código muerto por limpiar: `RouterPrompt` (el modelo ya no clasifica), `Intent.isCommand` solo lo usan `QuickAnswers` y pruebas.
+
+**Pruebas:** `./tools/test.sh` (108), `JARVIS_SELFTEST=voz` (AUDIO REAL: frases, Álvaro, respaldo sin internet con `JARVIS_SIN_INTERNET=1`,
 la rutina completa con tus datos), `JARVIS_SELFTEST=dia` (muestra lo que te diría ahora, solo lectura), `frases`, `ui`.
 **Sin verificar (necesita a Diego):** (1) **permiso de dictado pendiente** (estado 0): concederlo con la pantalla desbloqueada,
 `JARVIS_VOZ_PEDIR_PERMISO=1 JARVIS_SELFTEST=voz` abriendo la app con `open -n` (desde la terminal macOS la cierra); (2) que le

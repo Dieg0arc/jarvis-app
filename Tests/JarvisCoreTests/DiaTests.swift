@@ -243,7 +243,7 @@ struct CaracterTests {
         let s = ChatPrompt.system(useTasks: true, tasks: t, events: [], calendarGranted: true, now: ahora,
                                   slots: [FreeSlots.Slot(start: fecha(2026, 11, 16, 14), end: fecha(2026, 11, 16, 16))])
         #expect(s.contains("mayordomo") && s.contains("señor") && s.contains("pregunta corta"))
-        #expect(s.contains("Resumen: 1 vencidas, 1 para hoy, 0 sin fecha."))
+        #expect(s.contains("Resumen: 1 vencidas, 1 para hoy, 0 sin fecha, 0 con fecha futura. Total pendientes: 2."))
         #expect(s.contains("Mayor hueco libre hoy: 14:00–16:00."))
     }
 }

@@ -40,9 +40,16 @@ struct RoutineConfig {
 
     // MARK: Abrir
 
+    /// Solo para pruebas (JARVIS_SIN_ABRIR=1): no abre nada de verdad, solo anota qué habría abierto.
+    nonisolated(unsafe) static var abiertoEnPruebas: [String] = []
+
     /// Abre un destino de la lista cerrada. Devuelve falso si no está configurado o no es válido.
     @discardableResult
     func open(_ link: RoutineLink) -> Bool {
+        if ProcessInfo.processInfo.environment["JARVIS_SIN_ABRIR"] != nil {
+            Self.abiertoEnPruebas.append(link.rawValue)
+            return true
+        }
         switch link {
         case .playlist:
             guard let uri = spotify, Self.isValidSpotifyURI(uri) else { return false }

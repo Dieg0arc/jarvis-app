@@ -72,14 +72,30 @@ public enum ActionParser {
     /// `numbered` debe ser exactamente la lista que se le mostró al modelo, en el mismo orden.
     /// `userText` y `now`: lo que dijo el usuario, para corregir días con nombre («el lunes», «mañana»).
     public static func interpret(reply: String, numbered: [TaskItem], writable: Set<String>,
-                          relativeDue: String? = nil, userText: String? = nil, now: Date = Date()) -> ParseOutcome {
+                          relativeDue: String? = nil, userText: String? = nil, now: Date = Date(),
+                          allow: Set<Proposal.Kind> = [.create, .complete, .update]) -> ParseOutcome {
         guard let obj = extractJSON(reply),
               let action = (obj["action"] as? String)?.lowercased() else {
             return .text(reply)
         }
-        let prio = priority(text(obj, "priority"))
+        // Solo se acepta el tipo de acción que corresponde a lo que el usuario pidió (crear ≠ editar).
+        let kinds: [String: Proposal.Kind] = ["create": .create, "complete": .complete, "update": .update]
+        if let k = kinds[action], !allow.contains(k) {
+            return .text(k == .create
+                ? "No identifiqué a cuál tarea se refiere, señor. ¿Puede decirme su nombre?"
+                : "No entendí cuál es la tarea nueva, señor. Dígame, por ejemplo: «anota comprar café».")
+        }
+        var prio = priority(text(obj, "priority"))
+        var notesText = text(obj, "notes")
         // "dentro de 5 minutos" lo calcula el código y manda sobre lo que escriba el modelo.
         var dueText = relativeDue ?? due(text(obj, "due"))
+        // Lo que el usuario NO dijo no se inventa: sin fecha, prioridad o notas en su frase, no se ponen
+        // (el modelo ponía «vence hoy 21:40» o «Notas: tarea creada por Jarvis»).
+        if let userText {
+            if relativeDue == nil, !Router.mentionsTime(userText, now: now) { dueText = nil }
+            if !Router.mentionsPriority(userText) { prio = nil }
+            if !Router.mentionsNotes(userText) { notesText = nil }
+        }
         // Lo mismo con «mañana», «el lunes»…: el modelo se equivoca contando días de la semana.
         if relativeDue == nil, let userText, let fixed = Intent.dueFromWords(userText, now: now, modelDue: dueText) {
             dueText = fixed
@@ -94,7 +110,7 @@ public enum ActionParser {
                 return .text("No entendí cuál es el título de la tarea nueva. ¿Me lo repites?")
             }
             return .proposal(Proposal(kind: .create, list: list, title: title, due: dueText,
-                                      priority: prio, notes: text(obj, "notes")))
+                                      priority: prio, notes: notesText))
 
         case "complete", "update":
             guard let n = intValue(obj["task"]), n >= 1, n <= numbered.count else {
@@ -111,7 +127,7 @@ public enum ActionParser {
             if let nt = text(obj, "title"), nt != t.title { p.title = nt }
             if let nd = dueText, nd != t.due.map({ DueFormat.string($0) }) { p.due = nd }
             if let np = prio, np != t.priority { p.priority = np }
-            if let nn = text(obj, "notes"), nn != (t.notes ?? "") { p.notes = nn }
+            if let nn = notesText, nn != (t.notes ?? "") { p.notes = nn }
             if p.title == nil && p.due == nil && p.priority == nil && p.notes == nil {
                 return .text("No encontré qué cambiar en «\(t.title)». ¿Qué quieres modificar?")
             }

@@ -4,14 +4,28 @@ import Foundation
 /// (tareas y agenda) y devuelve el texto; no toca ni la pantalla ni el modelo.
 /// Con «Usar mis tareas» incluye la lista actual, tal como se ve en pantalla, en lugar de buscar en una base.
 public enum ChatPrompt {
+    /// «hoy», «mañana», «en 6 días», «vencida hace 2 días»: calculado, para que el modelo no se equivoque con las fechas.
+    static func untilText(_ d: Date, now: Date) -> String {
+        let cal = Calendar.current
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 0
+        switch days {
+        case ..<(-1): return "vencida hace \(-days) días"
+        case -1: return "vencida desde ayer"
+        case 0: return "hoy"
+        case 1: return "mañana"
+        default: return "en \(days) días"
+        }
+    }
+
     public static func system(useTasks: Bool, tasks: [TaskItem], events: [CalEvent], calendarGranted: Bool, now: Date = Date(),
                        slots: [FreeSlots.Slot] = []) -> String {
         var s = "Eres Jarvis, el mayordomo personal del usuario: formal, cálido, atento y proactivo; lo llamas «señor». Responde siempre en español, en una o dos frases cortas (se te escucha en voz alta), sin listas ni símbolos. Si no sabes algo, dilo sin inventar.\n"
-        s += "Cuando hables de sus tareas o de su día, sé concreto, usa SOLO los datos que se te dan y, si procede, cierra con una pregunta corta sobre qué quiere hacer ahora (por ejemplo, con cuál tarea empezar).\n"
+        s += "Si te piden algo que sabes hacer con tu conocimiento (un chiste, una explicación, un consejo), hazlo directamente y sin rodeos. NO menciones sus tareas ni su agenda si no te preguntó por ellas. No inventes datos sobre él.\n"
 
         s += "Si el usuario quiere crear, completar o cambiar una tarea, NO digas que no puedes ni le pidas un formato especial: la aplicación sí puede hacerlo; pídele solo el dato que falte (el nombre de la tarea o la hora).\n"
         s += "Fecha y hora actual: \(spanishDate(now)), \(clockText(now)).\n"
         guard useTasks else { return s }
+        s += "Como te preguntó por su día o sus tareas, sé concreto, usa SOLO los datos que se te dan y, si procede, cierra con una pregunta corta sobre qué quiere hacer ahora (por ejemplo, con cuál tarea empezar).\n"
         let pending = tasks.filter { !$0.done }
         if pending.isEmpty { return s + "El usuario no tiene tareas pendientes." }
         s += "Tareas pendientes del usuario (usa SOLO esta información; no inventes tareas, fechas ni prioridades):\n"
@@ -19,12 +33,12 @@ public enum ChatPrompt {
             var line = "\(i + 1). \(t.title)"
             if !t.list.isEmpty { line += " [lista: \(t.list)]" }
             if t.high { line += " [prioridad alta]" }
-            if let d = t.due { line += " [vence: \(shortDay(d)) \(clockText(d))]" }
+            if let d = t.due { line += " [vence: \(shortDay(d)) \(clockText(d)) — \(untilText(d, now: now))]" }
             if let n = t.notes, !n.isEmpty { line += " — notas: \(n)" }
             s += line + "\n"
         }
         let g = Briefing.group(pending, now: now)
-        s += "Resumen: \(g.overdue.count) vencidas, \(g.today.count) para hoy, \(g.undated.count) sin fecha.\n"
+        s += "Resumen: \(g.overdue.count) vencidas, \(g.today.count) para hoy, \(g.undated.count) sin fecha, \(g.later.count) con fecha futura. Total pendientes: \(pending.count).\n"
         let timed = events.filter { !$0.allDay }
         if calendarGranted {
             s += "Agenda de hoy: " + (timed.isEmpty ? "sin eventos." : timed.map { "\(clockText($0.start))–\(clockText($0.end)) \($0.title)" }.joined(separator: "; ") + ".") + "\n"

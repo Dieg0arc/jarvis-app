@@ -1,0 +1,201 @@
+import Foundation
+
+/// Decide QUÉ hacer con lo que dices, con reglas claras en código (no con el modelo de lenguaje).
+///
+/// Por qué existe: antes el modelo clasificaba casi todo como «orden» y, como solo conocía tres acciones (crear, completar,
+/// editar), «reproduce mi playlist» terminaba como «crear tarea: Reproducir playlist». Ahora:
+///   · una tarea SOLO se crea si lo pides explícito («crea…», «anota…», «recuérdame…», «tengo esto pendiente: …»);
+///   · lo que Jarvis sabe hacer se hace («ya lo hago»);
+///   · lo que no sabe hacer se dice claro («eso todavía no puedo»);
+///   · todo lo demás es conversación, y NUNCA se convierte en una tarea por su cuenta.
+public enum Router {
+    public enum Control: Equatable, Sendable { case silence, micOff }
+
+    public enum Route: Equatable, Sendable {
+        /// Conversación libre con el modelo.
+        case chat
+        /// Saludos, cortesía, «qué puedes hacer»…: lo contesta el código.
+        case smallTalk
+        case control(Control)
+        /// Una función de Ultron: abre esto y dile esto al usuario.
+        case ultron([RoutineLink], reply: String)
+        /// Algo que Jarvis todavía no sabe hacer.
+        case cantDo
+        /// Crear una tarea (lo pidió explícito). `hasTitle` es falso si no dijo cuál.
+        case createTask(hasTitle: Bool)
+        /// «Tengo que llamar al banco»: no es una orden; se pregunta si quiere anotarlo.
+        case askToNote(String)
+        /// Completar o editar una tarea que ya existe.
+        case taskOrder
+    }
+
+    static func words(_ s: String) -> [String] { MorningRoutine.words(s) }
+
+    /// Frase con espacios a los lados, sin acentos ni signos: para buscar palabras o frases completas.
+    static func spaced(_ s: String) -> String { " " + words(s).joined(separator: " ") + " " }
+
+    static func has(_ t: String, _ phrases: [String]) -> Bool { phrases.contains { t.contains(" \($0) ") } }
+
+    static func matches(_ t: String, _ pattern: String) -> Bool {
+        t.range(of: pattern, options: .regularExpression) != nil
+    }
+
+    // MARK: Léxico
+
+    private static let createVerbs = [
+        "crea", "crear", "creame", "agrega", "agregar", "agregame", "anade", "anadir", "anademe",
+        "anota", "anotar", "anotame", "apunta", "apuntar", "apuntame", "registra", "registrar", "registrame",
+        "ingresa", "agendame", "agenda", "agendar", "programame",
+    ]
+    private static let reminderPhrases = [
+        "recuerdame", "recuerda me", "recordarme", "nueva tarea", "una tarea para", "una tarea que", "una tarea de",
+        "hazme una tarea", "haz una tarea", "me haces una tarea", "hazme un recordatorio", "un recordatorio para",
+    ]
+    private static let pendingPhrases = [
+        "tengo esto pendiente", "tengo algo pendiente", "tengo una cosa pendiente", "tengo otra cosa pendiente",
+        "tengo un pendiente", "tengo otro pendiente", "tengo pendiente", "me quedo pendiente", "me queda pendiente",
+    ]
+    /// Cosas que Jarvis sabe hacer sobre tareas que YA existen.
+    private static let orderPhrases = [
+        "marca", "marcar", "marcalo", "marcala", "completa", "completar", "completala", "completalo", "termina",
+        "terminar", "ya termine", "ya hice", "ya acabe", "ya complete", "cambia", "cambiar", "cambialo", "cambiala",
+        "mueve", "muevelo", "muevela", "mover", "pospon", "posponer", "edita", "editar", "renombra", "ponle", "ponlo",
+        "ponla", "pon prioridad", "modifica", "corrige", "actualiza la tarea", "subele", "bajale", "pasala", "pasalo",
+        "hazla", "hazlo", "convierte",
+    ]
+    private static let followUpWords = ["urgente", "importante", "para hoy", "para manana", "perdon", "mejor para", "en realidad", "a las"]
+    private static let obligation = ["tengo que", "debo", "necesito", "hay que", "me toca", "no puedo olvidar"]
+    private static let politeWords = ["puedes", "podrias", "podria", "me ayudas", "quiero que", "necesito que"]
+    /// Verbos de cosas que Jarvis todavía no hace.
+    private static let unsupportedVerbs: Set<String> = [
+        "abre", "abrir", "abreme", "enciende", "encender", "apaga", "apagar", "envia", "enviar", "manda", "mandar",
+        "llama", "llamar", "busca", "buscar", "compra", "comprar", "reserva", "reservar", "descarga", "descargar",
+        "instala", "instalar", "pausa", "pausar", "siguiente", "anterior", "deten", "detener", "sube", "baja",
+        "silencia", "escribe", "escribeme", "traduce", "traduceme", "calcula", "calculame", "pide", "pideme",
+    ]
+    private static let musicWords = ["playlist", "musica", "cancion", "canciones", "spotify", "volumen"]
+
+    public static let cantDoMessage =
+        "Eso todavía no puedo hacerlo, señor. Puedo manejar sus tareas, contarle su día, reproducir su playlist y abrir su trabajo o sus páginas."
+
+    // MARK: Decidir
+
+    public static func decide(_ text: String, hasRecentContext: Bool = false) -> Route {
+        let t = spaced(text)
+        let w = words(text)
+        guard !w.isEmpty else { return .chat }
+        let isPolite = has(t, politeWords)
+        let isQuestion = Intent.isQuestion(text) && !isPolite
+
+        // 1) Controlar a Jarvis
+        if has(t, ["apaga el microfono", "apagar el microfono", "deja de escucharme", "desactiva el microfono"]) { return .control(.micOff) }
+        if w.contains("callate") || w.contains("silencio") || has(t, ["para de hablar", "deja de hablar", "basta"]) { return .control(.silence) }
+
+        // 2) Funciones de Ultron
+        let wantsMusic = has(t, ["pon", "ponme", "pone", "reproduce", "reproducir", "reproduceme", "toca", "tocame", "play", "quiero"])
+        if has(t, ["playlist", "lista de reproduccion"]) && wantsMusic {
+            return .ultron([.playlist], reply: "Enseguida, señor. Reproduciendo su playlist.")
+        }
+        if has(t, ["musica"]) && wantsMusic && !has(t, ["pausa", "pausar", "siguiente", "sube", "baja", "volumen"]) {
+            return .ultron([.playlist], reply: "Enseguida, señor. Reproduciendo su playlist.")
+        }
+        let open = "(abre|abrir|abreme|empecemos|empezar|empieza|comencemos|comenzar|comienza|inicia|iniciar|arranca|arrancar)"
+        if matches(t, " \(open) (con )?(el |mi |mis |las |los )?(trabajo) ") || has(t, ["vamos a trabajar"]) {
+            return .ultron([.meet], reply: "Enseguida, señor. Abriendo su trabajo.")
+        }
+        if matches(t, " \(open) (con )?(el |mi |mis |las |los |sus )?(paginas|campanas( web)?|webture|github) ")
+            || has(t, ["vamos a las paginas", "vamos con las paginas", "vamos a las campanas"]) {
+            return .ultron([.webture, .github], reply: "Enseguida, señor. Abriendo sus páginas.")
+        }
+
+        // 3) Crear una tarea: SOLO si lo pides explícito
+        if createCue(t, w) && !isQuestion {
+            // «agrega esta canción a mi playlist» no es una tarea
+            if musicWords.contains(where: { t.contains(" \($0) ") }) { return .cantDo }
+            return .createTask(hasTitle: creationTitle(text) != nil)
+        }
+
+        // 4) Completar o editar una tarea que ya existe
+        if !isQuestion || isPolite {
+            if has(t, orderPhrases) { return .taskOrder }
+            if hasRecentContext, !Intent.isQuestion(text), has(t, followUpWords) { return .taskOrder }
+        }
+
+        // 5) «Tengo que llamar al banco»: no es una orden, se pregunta
+        if !isQuestion, !isPolite, has(t, obligation), !has(t, ["tarea", "pendiente"]) {
+            return .askToNote(noteText(text))
+        }
+
+        // 6) Algo que Jarvis todavía no hace («abre Spotify», «envía un correo», «pausa la música»)
+        let ignored: Set<String> = ["por", "favor", "jarvis", "puedes", "podrias", "podria", "me", "ayudas", "quiero", "que", "necesito"]
+        if let first = w.first(where: { !ignored.contains($0) }), unsupportedVerbs.contains(first) { return .cantDo }
+        if musicWords.contains(where: { t.contains(" \($0) ") }), has(t, ["pausa", "pausar", "sube", "baja", "siguiente"]) {
+            return .cantDo
+        }
+
+        // 7) Saludos, cortesía, «qué puedes hacer»…
+        if SmallTalk.kind(text) != nil { return .smallTalk }
+
+        // 8) Todo lo demás: conversación
+        return .chat
+    }
+
+    // MARK: Piezas
+
+    static func createCue(_ t: String, _ w: [String]) -> Bool {
+        if w.contains(where: { createVerbs.contains($0) }) { return true }
+        return has(t, reminderPhrases) || has(t, pendingPhrases)
+    }
+
+    private static let fillers: Set<String> = [
+        "tarea", "una", "un", "la", "el", "esa", "ese", "esta", "este", "eso", "esto", "que", "para", "me", "por", "favor",
+        "nueva", "nuevo", "otra", "otro", "pendiente", "tengo", "algo", "cosa", "recordatorio", "de", "a", "mi", "diga",
+        "llame", "llamada", "se", "jarvis", "puedes", "podrias", "como", "lo", "las", "los", "al", "en", "mas", "haces", "haz", "hazme", "hacer",
+    ]
+
+    /// El nombre de la tarea que pidió crear, si lo dijo («anota comprar café» → «comprar café»).
+    public static func creationTitle(_ text: String) -> String? {
+        let w = words(text).filter { !createVerbs.contains($0) && !["recuerdame", "recuerda", "recordarme"].contains($0) }
+        let meaningful = w.filter { !fillers.contains($0) && $0.count >= 3 }
+        return meaningful.isEmpty ? nil : w.joined(separator: " ")
+    }
+
+    /// «Tengo que llamar al banco» → «llamar al banco».
+    static func noteText(_ text: String) -> String {
+        let s = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = s.lowercased()
+        for p in obligation {
+            if let r = lower.range(of: p) {
+                return String(s[r.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: " ,.:;¡!¿?"))
+            }
+        }
+        return s
+    }
+
+    // MARK: Lo que NO se debe inventar
+
+    /// ¿Mencionó una fecha u hora? Si no, la tarea nueva queda sin fecha (el modelo inventaba «hoy 21:40»).
+    public static func mentionsTime(_ text: String, now: Date = Date()) -> Bool {
+        if Intent.namedDay(text, now: now) != nil || Intent.relativeDue(text, now: now) != nil || Intent.clearTime(text) != nil { return true }
+        let t = spaced(text)
+        return has(t, ["a las", "a la una", "esta noche", "esta tarde", "esta manana", "manana", "hoy", "pasado manana",
+                       "semana", "proxima", "proximo", "mes", "dia", "fecha", "madrugada", "mediodia", "medianoche"])
+            || matches(t, " (am|pm) ") || matches(t, "[0-9]")
+    }
+
+    public static func mentionsPriority(_ text: String) -> Bool {
+        has(spaced(text), ["urgente", "importante", "prioridad", "prioritaria", "prioritario", "alta", "alto", "media", "baja", "critica"])
+    }
+
+    public static func mentionsNotes(_ text: String) -> Bool {
+        has(spaced(text), ["nota", "notas", "detalle", "detalles", "descripcion", "comentario"])
+    }
+
+    /// ¿Esta frase necesita saber de tu día (tareas, agenda) para responder? Si no, no se le cuentan tus tareas.
+    public static func needsDayContext(_ text: String) -> Bool {
+        let t = spaced(text)
+        return has(t, ["tarea", "tareas", "pendiente", "pendientes", "agenda", "dia", "hoy", "manana", "semana", "plan", "prioridad",
+                       "organizar", "organizo", "organiza", "empezar", "empiezo", "reunion", "reuniones", "evento", "eventos",
+                       "calendario", "vencida", "vencidas", "urgente", "productivo", "productividad", "tiempo", "hacer"])
+    }
+}
