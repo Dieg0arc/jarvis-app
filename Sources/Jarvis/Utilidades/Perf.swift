@@ -1,4 +1,5 @@
 import Foundation
+import JarvisCore
 
 /// Registro de tiempos para saber en qué etapa se pierde la velocidad.
 /// Guarda solo la etapa y los segundos (nunca lo que dices ni lo que responde Jarvis).

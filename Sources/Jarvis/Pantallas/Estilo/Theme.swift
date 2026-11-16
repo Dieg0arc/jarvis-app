@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 extension Color {
     init(hex: UInt32, opacity: Double = 1) {

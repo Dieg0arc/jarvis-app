@@ -2,14 +2,14 @@ import Foundation
 
 // MARK: - Interpretar la respuesta del modelo
 
-enum ParseOutcome {
+public enum ParseOutcome {
     case proposal(Proposal)
     case text(String)
 }
 
-enum ActionParser {
+public enum ActionParser {
     /// Extrae el primer objeto JSON de la respuesta (tolera texto o ``` alrededor).
-    static func extractJSON(_ s: String) -> [String: Any]? {
+    public static func extractJSON(_ s: String) -> [String: Any]? {
         guard let start = s.firstIndex(of: "{") else { return nil }
         var depth = 0
         var inString = false
@@ -36,20 +36,20 @@ enum ActionParser {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
-    static func text(_ obj: [String: Any], _ key: String) -> String? {
+    public static func text(_ obj: [String: Any], _ key: String) -> String? {
         guard let v = obj[key] as? String else { return nil }
         let t = v.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.isEmpty ? nil : t
     }
 
-    static func intValue(_ v: Any?) -> Int? {
+    public static func intValue(_ v: Any?) -> Int? {
         if let i = v as? Int { return i }
         if let d = v as? Double { return Int(d) }
         if let s = v as? String { return Int(s.trimmingCharacters(in: .whitespaces)) }
         return nil
     }
 
-    static func priority(_ raw: String?) -> String? {
+    public static func priority(_ raw: String?) -> String? {
         guard let r = raw else { return nil }
         switch Intent.fold(r).trimmingCharacters(in: .whitespaces) {
         case "alta", "high", "urgente", "importante", "prioritaria", "alto", "critica": return "alta"
@@ -61,28 +61,33 @@ enum ActionParser {
     }
 
     /// Acepta "AAAA-MM-DD HH:MM", "AAAA-MM-DDTHH:MM" o solo "AAAA-MM-DD" (pone 09:00).
-    static func due(_ raw: String?) -> String? {
+    public static func due(_ raw: String?) -> String? {
         guard var s = raw?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
         s = s.replacingOccurrences(of: "T", with: " ")
         if s.count == 10 { s += " 09:00" }
         if s.count > 16 { s = String(s.prefix(16)) }
-        return Writer.parseDue(s) != nil ? s : nil
+        return DueFormat.parse(s) != nil ? s : nil
     }
 
     /// `numbered` debe ser exactamente la lista que se le mostró al modelo, en el mismo orden.
-    static func interpret(reply: String, numbered: [TaskItem], writable: Set<String>,
-                          relativeDue: String? = nil) -> ParseOutcome {
+    /// `userText` y `now`: lo que dijo el usuario, para corregir días con nombre («el lunes», «mañana»).
+    public static func interpret(reply: String, numbered: [TaskItem], writable: Set<String>,
+                          relativeDue: String? = nil, userText: String? = nil, now: Date = Date()) -> ParseOutcome {
         guard let obj = extractJSON(reply),
               let action = (obj["action"] as? String)?.lowercased() else {
             return .text(reply)
         }
         let prio = priority(text(obj, "priority"))
         // "dentro de 5 minutos" lo calcula el código y manda sobre lo que escriba el modelo.
-        let dueText = relativeDue ?? due(text(obj, "due"))
+        var dueText = relativeDue ?? due(text(obj, "due"))
+        // Lo mismo con «mañana», «el lunes»…: el modelo se equivoca contando días de la semana.
+        if relativeDue == nil, let userText, let fixed = Intent.dueFromWords(userText, now: now, modelDue: dueText) {
+            dueText = fixed
+        }
 
         switch action {
         case "create":
-            guard let list = writable.sorted().first else {
+            guard let list = ListChoice.choose(requested: text(obj, "list"), writable: writable) else {
                 return .text("No hay ninguna lista habilitada para crear tareas.")
             }
             guard let title = text(obj, "title") else {
@@ -104,7 +109,7 @@ enum ActionParser {
             }
             var p = Proposal(kind: .update, rid: t.rid, taskTitle: t.title)
             if let nt = text(obj, "title"), nt != t.title { p.title = nt }
-            if let nd = dueText, nd != t.due.map({ Writer.dueString($0) }) { p.due = nd }
+            if let nd = dueText, nd != t.due.map({ DueFormat.string($0) }) { p.due = nd }
             if let np = prio, np != t.priority { p.priority = np }
             if let nn = text(obj, "notes"), nn != (t.notes ?? "") { p.notes = nn }
             if p.title == nil && p.due == nil && p.priority == nil && p.notes == nil {

@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import Foundation
 import Speech
+import JarvisCore
 
 /// Lo que llega del micrófono, compartido entre el hilo de audio y la app.
 /// Aquí se mide también cuánto ruido hay para saber cuándo dejaste de hablar.
@@ -26,11 +27,6 @@ final class AudioShared: @unchecked Sendable {
     var lastVoice: Date {
         lock.lock(); defer { lock.unlock() }
         return lastVoiceAt
-    }
-
-    func markVoice() {
-        lock.lock(); defer { lock.unlock() }
-        lastVoiceAt = Date()
     }
 
     func feed(_ buffer: AVAudioPCMBuffer) {

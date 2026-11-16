@@ -1,4 +1,5 @@
 import Foundation
+import JarvisCore
 
 /// Autoprueba de la escritura: se activa SOLO con la variable de entorno JARVIS_SELFTEST=1.
 /// Crea, edita, completa y deshace una tarea "ZZ autotest" en la lista de prueba y comprueba que
@@ -24,6 +25,10 @@ enum SelfTest {
         TaskStore.reconcileAfterWrite = false
         let s = TaskStore()
         s.load()
+        guard s.writable.contains(where: ListChoice.isTestList) else {
+            print("MAL: la lista de pruebas «Jarvis-pruebas» no está habilitada en writable_lists.txt")
+            return
+        }
 
         let locked = s.tasks.filter { !s.isWritable($0) }
         print("leidas: \(s.tasks.count) | editables: \(s.tasks.filter { s.isWritable($0) }.count) | con candado: \(locked.count) (listas: \(Set(locked.map { $0.list }).sorted()))")
@@ -89,11 +94,17 @@ enum SelfTest {
     /// Flujo de propuestas con respuestas SIMULADAS del modelo: interpretar, confirmar y deshacer.
     static func proposalFlow(_ s: TaskStore) async {
         print("\n== Flujo de propuestas (respuestas simuladas, sin modelo) ==")
+        // Estas propuestas se CONFIRMAN de verdad: solo pueden apuntar a la lista de pruebas, nunca a una real.
+        let testWritable = s.writable.filter(ListChoice.isTestList)
+        guard !testWritable.isEmpty else {
+            print("MAL: no hay ninguna lista de pruebas habilitada (writable_lists.txt); no se prueba el flujo para no tocar listas reales")
+            return
+        }
         var numbered = s.tasks.filter { !$0.done }
 
         // 1. Crear (confirmar la tarjeta)
         let r1 = "{\"action\":\"create\",\"title\":\"ZZ por chat\",\"due\":\"2026-11-17 09:30\",\"priority\":\"alta\"}"
-        guard case .proposal(let p1) = ActionParser.interpret(reply: r1, numbered: numbered, writable: s.writable) else {
+        guard case .proposal(let p1) = ActionParser.interpret(reply: r1, numbered: numbered, writable: testWritable) else {
             print("MAL: no salio una propuesta de crear")
             return
         }
@@ -112,7 +123,7 @@ enum SelfTest {
 
         // 2. Editar por número, con la respuesta envuelta en texto y ```json (como a veces responden los modelos)
         let r2 = "Claro, aquí está:\n```json\n{\"action\":\"update\",\"task\":\(idx + 1),\"priority\":\"baja\",\"title\":\"ZZ por chat editada\"}\n```"
-        if case .proposal(let p2) = ActionParser.interpret(reply: r2, numbered: numbered, writable: s.writable) {
+        if case .proposal(let p2) = ActionParser.interpret(reply: r2, numbered: numbered, writable: testWritable) {
             print("tarjeta: \(p2.headline) | \(p2.lines.joined(separator: " | "))")
             var res2: (Bool, String)?
             s.message = nil
@@ -127,7 +138,7 @@ enum SelfTest {
         // 3. Completar
         numbered = s.tasks.filter { !$0.done }
         if let i2 = numbered.firstIndex(where: { $0.rid == numbered[idx].rid }),
-           case .proposal(let p3) = ActionParser.interpret(reply: "{\"action\":\"complete\",\"task\":\(i2 + 1)}", numbered: numbered, writable: s.writable) {
+           case .proposal(let p3) = ActionParser.interpret(reply: "{\"action\":\"complete\",\"task\":\(i2 + 1)}", numbered: numbered, writable: testWritable) {
             var res3: (Bool, String)?
             s.message = nil
             s.complete(numbered[i2], onDone: { res3 = ($0, $1) })
@@ -139,7 +150,7 @@ enum SelfTest {
 
         // 4. Casos que NO deben generar tarjeta
         if let locked = numbered.firstIndex(where: { !s.isWritable($0) }) {
-            let o = ActionParser.interpret(reply: "{\"action\":\"complete\",\"task\":\(locked + 1)}", numbered: numbered, writable: s.writable)
+            let o = ActionParser.interpret(reply: "{\"action\":\"complete\",\"task\":\(locked + 1)}", numbered: numbered, writable: testWritable)
             if case .text(let t) = o { print("tarea de solo lectura: rechazada sin tarjeta = \(t.contains("solo de lectura"))") } else { print("MAL: salio tarjeta para una tarea de solo lectura") }
         }
         let bad: [(String, String)] = [
@@ -151,7 +162,7 @@ enum SelfTest {
             ("fecha invalida se ignora", "{\"action\":\"create\",\"title\":\"x\",\"due\":\"manana\"}"),
         ]
         for (label, reply) in bad {
-            let o = ActionParser.interpret(reply: reply, numbered: numbered, writable: s.writable)
+            let o = ActionParser.interpret(reply: reply, numbered: numbered, writable: testWritable)
             switch o {
             case .text: print("  \(label): sin tarjeta (correcto)")
             case .proposal(let p): print("  \(label): \(p.due == nil && p.kind == .create ? "tarjeta de crear sin fecha (correcto)" : "MAL: salio tarjeta")")

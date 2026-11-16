@@ -1,4 +1,5 @@
 import Foundation
+import JarvisCore
 
 extension AppModel {
     /// Aplica la propuesta SOLO cuando el usuario pulsa Confirmar.
@@ -99,7 +100,7 @@ extension AppModel {
         do {
             let reply = try await jarvis.chat(q, history: only, system: system, json: true)
             switch ActionParser.interpret(reply: reply, numbered: numbered, writable: writable,
-                                          relativeDue: Intent.relativeDue(q, now: Date())) {
+                                          relativeDue: Intent.relativeDue(q, now: Date()), userText: q) {
             case .proposal(let p):
                 chat.append(ChatMessage(role: .assistant, text: "", proposal: p))
             case .text(let t):

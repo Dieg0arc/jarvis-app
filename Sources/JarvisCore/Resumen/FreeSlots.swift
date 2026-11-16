@@ -1,17 +1,17 @@
-import EventKit
 import Foundation
 
 /// Huecos libres de un día: es una cuenta, no la hace el modelo.
-enum FreeSlots {
-    struct Slot: Hashable {
-        let start: Date
-        let end: Date
-        var minutes: Int { Int(end.timeIntervalSince(start) / 60) }
+public enum FreeSlots {
+    public struct Slot: Hashable {
+        public let start: Date
+        public let end: Date
+        public var minutes: Int { Int(end.timeIntervalSince(start) / 60) }
+        public init(start: Date, end: Date) { self.start = start; self.end = end }
     }
 
     /// Huecos de al menos `minMinutes` entre `dayStartHour` y `dayEndHour`, a partir de `now`.
     /// Los eventos de todo el día (cumpleaños, festivos) no ocupan horas.
-    static func compute(events: [CalEvent], day: Date, now: Date,
+    public static func compute(events: [CalEvent], day: Date, now: Date,
                         dayStartHour: Int = 8, dayEndHour: Int = 21, minMinutes: Int = 30) -> [Slot] {
         let cal = Calendar.current
         guard let open = cal.date(bySettingHour: dayStartHour, minute: 0, second: 0, of: day),

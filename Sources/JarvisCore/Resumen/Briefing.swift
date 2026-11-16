@@ -2,7 +2,7 @@ import Foundation
 
 /// Resumen del día: primero los hechos (calculados por código, sin inventar nada) y después,
 /// aparte, un plan que redacta el modelo usando solo esos mismos hechos.
-enum Briefing {
+public enum Briefing {
     private static func hm(_ d: Date) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -10,14 +10,14 @@ enum Briefing {
         return f.string(from: d)
     }
 
-    struct Groups {
-        var overdue: [TaskItem] = []
-        var today: [TaskItem] = []
-        var undated: [TaskItem] = []
-        var later: [TaskItem] = []
+    public struct Groups {
+        public var overdue: [TaskItem] = []
+        public var today: [TaskItem] = []
+        public var undated: [TaskItem] = []
+        public var later: [TaskItem] = []
     }
 
-    static func group(_ tasks: [TaskItem], now: Date) -> Groups {
+    public static func group(_ tasks: [TaskItem], now: Date) -> Groups {
         let cal = Calendar.current
         var g = Groups()
         for t in tasks where !t.done {
@@ -48,7 +48,7 @@ enum Briefing {
     }
 
     /// Mensaje inmediato con la agenda, los huecos y las tareas. No usa el modelo.
-    static func facts(now: Date, tasks: [TaskItem], events: [CalEvent], slots: [FreeSlots.Slot],
+    public static func facts(now: Date, tasks: [TaskItem], events: [CalEvent], slots: [FreeSlots.Slot],
                       calendar: CalendarAccess) -> String {
         let g = group(tasks, now: now)
         var out = "\(greetingText(now)), señor. Hoy es \(spanishDate(now).lowercased()).\n"
@@ -92,25 +92,25 @@ enum Briefing {
     }
 
     /// Un bloque del plan: una tarea puesta en un hueco real del calendario.
-    struct PlanBlock: Identifiable, Hashable {
-        let task: TaskItem
-        let start: Date
-        let end: Date
-        let tight: Bool     // se recortó para que cupiera
-        let warnDue: Bool   // terminaría después de su hora de vencimiento
-        var id: String { task.id }
-        var minutes: Int { Int(end.timeIntervalSince(start) / 60) }
+    public struct PlanBlock: Identifiable, Hashable {
+        public let task: TaskItem
+        public let start: Date
+        public let end: Date
+        public let tight: Bool     // se recortó para que cupiera
+        public let warnDue: Bool   // terminaría después de su hora de vencimiento
+        public var id: String { task.id }
+        public var minutes: Int { Int(end.timeIntervalSince(start) / 60) }
     }
 
     /// Orden recomendado: vencidas, de hoy, prioridad alta sin fecha, el resto (máximo 8).
-    static func ordered(_ tasks: [TaskItem], now: Date) -> [TaskItem] {
+    public static func ordered(_ tasks: [TaskItem], now: Date) -> [TaskItem] {
         let g = group(tasks, now: now)
         return Array((g.overdue + g.today + g.undated.filter { $0.high } + g.undated.filter { !$0.high }).prefix(8))
     }
 
     /// Reparte las tareas en los huecos libres, por código (no lo inventa el modelo).
     /// Duración estimada: 60 min si es vencida o de prioridad alta, 45 si es de hoy, 30 en otro caso.
-    static func schedule(now: Date, tasks: [TaskItem], slots: [FreeSlots.Slot])
+    public static func schedule(now: Date, tasks: [TaskItem], slots: [FreeSlots.Slot])
         -> (blocks: [PlanBlock], left: [TaskItem]) {
         let g = group(tasks, now: now)
         func minutes(_ t: TaskItem) -> Int {
@@ -146,7 +146,7 @@ enum Briefing {
     }
 
     /// Plan en texto para el chat.
-    static func plan(now: Date, tasks: [TaskItem], slots: [FreeSlots.Slot], calendarKnown: Bool)
+    public static func plan(now: Date, tasks: [TaskItem], slots: [FreeSlots.Slot], calendarKnown: Bool)
         -> (text: String, first: TaskItem?) {
         let list = ordered(tasks, now: now)
         guard var first = list.first else { return ("", nil) }

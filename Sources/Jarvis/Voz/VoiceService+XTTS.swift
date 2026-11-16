@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import Foundation
 import Speech
+import JarvisCore
 
 extension VoiceService {
     // MARK: Voz de Jarvis (XTTS v2: timbre de la película hablando español, local)

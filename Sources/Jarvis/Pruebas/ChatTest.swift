@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import Speech
+import JarvisCore
 
 /// Prueba comparativa de modelos para entender órdenes sobre tareas.
 /// Se activa SOLO con JARVIS_SELFTEST=chat. Usa tareas INVENTADAS y NO escribe en Recordatorios:
@@ -170,7 +171,7 @@ enum ChatTest {
         for (label, ok) in gates { print("  \(ok ? "OK " : "MAL") \(label)") }
         print("(hoy \(iso(now)); mañana \(tomorrow); lunes \(monday); viernes \(friday))")
 
-        let env = ProcessInfo.processInfo.environment["JARVIS_TEST_MODELS"] ?? "qwen3.5:4b,qwen3.5:9b"
+        let env = ProcessInfo.processInfo.environment["JARVIS_TEST_MODELS"] ?? "qwen3.5:4b"
         for model in env.split(separator: ",").map({ String($0) }) {
             jarvis.modelOverride = model
             print("\n== Modelo \(model) ==")
@@ -204,7 +205,7 @@ enum ChatTest {
                     let user = ChatMessage(role: .user, text: c.phrase)
                     let reply = try await jarvis.chat(c.phrase, history: [user], system: c.withFocus ? systemFocus : system, json: true)
                     outcome = ActionParser.interpret(reply: reply, numbered: tasks, writable: writable,
-                                                     relativeDue: Intent.relativeDue(c.phrase, now: Date()))
+                                                     relativeDue: Intent.relativeDue(c.phrase, now: Date()), userText: c.phrase)
                 } catch {
                     outcome = .text("ERROR: \(error.localizedDescription)")
                 }

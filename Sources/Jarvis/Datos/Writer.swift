@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import JarvisCore
 
 // MARK: - Escritura en Recordatorios (a través de reminders_write.py)
 
@@ -24,21 +25,9 @@ enum Writer {
         )
     }
 
-    static func parseDue(_ s: String) -> Date? {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd HH:mm"
-        return f.date(from: s)
-    }
-
-    static func dueString(_ d: Date) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd HH:mm"
-        return f.string(from: d)
-    }
-
-    nonisolated static func run(_ command: [String: Any]) async -> WriteResult {
+    /// Un proceso que no responde no puede dejar la app esperando para siempre: pasado el límite se corta.
+    /// Si se corta, no se sabe si el cambio llegó a aplicarse; el aviso lo dice con franqueza.
+    nonisolated static func run(_ command: [String: Any], timeout: TimeInterval = 45) async -> WriteResult {
         await withCheckedContinuation { (cont: CheckedContinuation<WriteResult, Never>) in
             DispatchQueue.global().async {
                 let failure = { (msg: String) in
@@ -54,30 +43,48 @@ enum Writer {
                 let outPipe = Pipe()
                 p.standardInput = inPipe
                 p.standardOutput = outPipe
-                p.standardError = Pipe()
+                p.standardError = FileHandle.nullDevice   // nadie lo lee: si se llenara, el proceso se quedaría trabado
                 do {
                     try p.run()
                 } catch {
                     failure("No pude ejecutar el escritor de Recordatorios.")
                     return
                 }
+                let timedOut = TimeoutFlag()
+                let killer = DispatchWorkItem { if p.isRunning { timedOut.set(); p.terminate() } }
+                DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
+
+                // write(contentsOf:) avisa con un error; el write(_:) antiguo hundía la app si el proceso ya había muerto.
                 if let data = try? JSONSerialization.data(withJSONObject: command) {
-                    inPipe.fileHandleForWriting.write(data)
+                    try? inPipe.fileHandleForWriting.write(contentsOf: data)
                 }
-                inPipe.fileHandleForWriting.closeFile()
+                try? inPipe.fileHandleForWriting.close()
                 let out = outPipe.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
+                killer.cancel()
+                if timedOut.isSet {
+                    failure("Recordatorios no respondió en \(Int(timeout)) segundos y corté la espera. No sé si el cambio llegó a aplicarse: actualiza la lista y revísalo.")
+                    return
+                }
                 guard let obj = try? JSONSerialization.jsonObject(with: out) as? [String: Any] else {
                     failure("Respuesta inesperada del escritor de Recordatorios.")
                     return
                 }
                 cont.resume(returning: WriteResult(
                     ok: (obj["ok"] as? Bool) ?? false,
-                    error: obj["error"] as? String,
+                    error: (obj["error"] as? String).map(ErrorText.friendly),
                     warning: obj["warning"] as? String,
                     raw: obj
                 ))
             }
         }
     }
+}
+
+/// Una banderita que se puede levantar desde otro hilo sin carreras.
+final class TimeoutFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    func set() { lock.lock(); value = true; lock.unlock() }
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
 }

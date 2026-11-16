@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import Foundation
 import Speech
+import JarvisCore
 
 extension VoiceService {
     // MARK: Elección de idioma y voz

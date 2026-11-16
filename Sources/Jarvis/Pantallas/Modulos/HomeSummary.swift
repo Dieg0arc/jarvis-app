@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 /// Resumen de una línea de cada módulo, para las tarjetas del inicio.
 @MainActor

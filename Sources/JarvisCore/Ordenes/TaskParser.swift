@@ -1,8 +1,7 @@
 import Foundation
-import SwiftUI
 
-enum TaskParser {
-    static func parse(_ text: String) -> [TaskItem] {
+public enum TaskParser {
+    public static func parse(_ text: String) -> [TaskItem] {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "en_US_POSIX")
         fmt.dateFormat = "yyyy-MM-dd HH:mm"

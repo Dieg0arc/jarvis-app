@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 // MARK: - Inicio (lo esencial: el cerebro, lo último que dijo Jarvis y tres accesos)
 

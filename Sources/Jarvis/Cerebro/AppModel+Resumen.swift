@@ -1,4 +1,5 @@
 import Foundation
+import JarvisCore
 
 extension AppModel {
     private func dayKey(_ d: Date) -> String {

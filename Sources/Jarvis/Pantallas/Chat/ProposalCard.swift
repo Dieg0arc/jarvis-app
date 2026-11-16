@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 /// Tarjeta de confirmación: lo que Jarvis entendió, escrito en español para que lo verifiques.
 /// Nada se escribe en Recordatorios hasta que se pulsa "Confirmar".

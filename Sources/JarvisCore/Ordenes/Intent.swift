@@ -2,8 +2,8 @@ import Foundation
 
 // MARK: - Detección de intención (sin usar el modelo)
 
-enum Intent {
-    static func fold(_ s: String) -> String {
+public enum Intent {
+    public static func fold(_ s: String) -> String {
         s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es_ES"))
     }
 
@@ -33,7 +33,7 @@ enum Intent {
         "ha sido actualizada", "ha sido marcada", "ha sido creada",
     ]
 
-    static func claimsAction(_ reply: String) -> Bool {
+    public static func claimsAction(_ reply: String) -> Bool {
         let t = fold(reply)
         return claimWords.contains { t.contains($0) }
     }
@@ -52,7 +52,7 @@ enum Intent {
         "puedes", "podrias", "podria", "me ayudas", "quiero que", "necesito que",
     ]
 
-    static func isQuestion(_ text: String) -> Bool {
+    public static func isQuestion(_ text: String) -> Bool {
         let t = fold(text).trimmingCharacters(in: .whitespacesAndNewlines)
         if t.contains("?") || t.hasPrefix("¿") { return true }
         return questionStarts.contains { t.hasPrefix($0) }
@@ -64,18 +64,18 @@ enum Intent {
     ]
 
     /// Pide el resumen del día (agenda + tareas + plan).
-    static func isBriefing(_ text: String) -> Bool {
+    public static func isBriefing(_ text: String) -> Bool {
         let t = fold(text)
         return briefingPhrases.contains { t.contains($0) }
     }
 
-    static func isDelete(_ text: String) -> Bool {
+    public static func isDelete(_ text: String) -> Bool {
         let t = " " + fold(text) + " "
         return deleteWords.contains { t.contains($0) }
     }
 
     /// `hasRecentContext`: se tocó una tarea hace poco, así que una corrección sin nombre se refiere a ella.
-    static func isCommand(_ text: String, hasRecentContext: Bool = false) -> Bool {
+    public static func isCommand(_ text: String, hasRecentContext: Bool = false) -> Bool {
         let t = " " + fold(text) + " "
         if commandWords.contains(where: { t.contains($0) }) {
             // Una pregunta no es una orden, salvo que sea una petición educada ("¿puedes marcar…?").
@@ -97,7 +97,7 @@ extension Intent {
         "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60,
     ]
 
-    private static func number(_ raw: String) -> Int? {
+    static func number(_ raw: String) -> Int? {
         let t = raw.trimmingCharacters(in: .whitespaces)
         if let n = Int(t) { return n }
         if let n = numberWords[t] { return n }
@@ -108,7 +108,7 @@ extension Intent {
 
     /// "dentro de cinco minutos", "en 2 horas", "en media hora" → fecha exacta "AAAA-MM-DD HH:MM".
     /// El cálculo lo hace el código, no el modelo (los modelos pequeños se equivocan sumando).
-    static func relativeDue(_ text: String, now: Date) -> String? {
+    public static func relativeDue(_ text: String, now: Date) -> String? {
         let t = fold(text).lowercased()
         var minutes: Int?
         if t.contains("media hora") && (t.contains("dentro de") || t.contains(" en media")) {

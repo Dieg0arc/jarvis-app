@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 let priorityOptions = ["ninguna", "baja", "media", "alta"]
 

@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 /// Cabecera común de los paneles: icono de color, título y una línea de apoyo.
 struct PanelHeader<Trailing: View>: View {

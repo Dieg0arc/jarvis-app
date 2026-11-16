@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import JarvisCore
 
 @MainActor
 final class TaskStore: ObservableObject {
@@ -92,7 +93,7 @@ final class TaskStore: ObservableObject {
         if let i = tasks.firstIndex(where: { $0.rid == t.rid }) {
             var n = tasks[i]
             if let v = command["title"] as? String { n.title = v }
-            if let v = command["due"] as? String { n.due = Writer.parseDue(v) }
+            if let v = command["due"] as? String { n.due = DueFormat.parse(v) }
             if let v = command["priority"] as? String { n.priority = v; n.high = v == "alta" }
             if let v = command["notes"] as? String { n.notes = v.isEmpty ? nil : v }
             tasks[i] = n
@@ -182,18 +183,27 @@ final class TaskStore: ObservableObject {
                 p.arguments = [Config.exportScript.path]
                 let errPipe = Pipe()
                 p.standardError = errPipe
-                p.standardOutput = Pipe()
+                p.standardOutput = FileHandle.nullDevice
                 do {
                     try p.run()
                 } catch {
                     cont.resume(returning: "No pude ejecutar la exportación.")
                     return
                 }
+                // Si Recordatorios no responde, la lectura no puede quedarse «cargando» para siempre:
+                // mientras `loading` siga encendido no se vuelve a leer nada.
+                let timedOut = TimeoutFlag()
+                let killer = DispatchWorkItem { if p.isRunning { timedOut.set(); p.terminate() } }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 90, execute: killer)
+                // Se lee ANTES de esperar: así un mensaje largo no puede dejar el proceso bloqueado.
+                let data = errPipe.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
-                if p.terminationStatus == 0 {
+                killer.cancel()
+                if timedOut.isSet {
+                    cont.resume(returning: "Recordatorios no respondió a tiempo. Se mostrarán las tareas de la última lectura.")
+                } else if p.terminationStatus == 0 {
                     cont.resume(returning: nil)
                 } else {
-                    let data = errPipe.fileHandleForReading.readDataToEndOfFile()
                     let msg = String(data: data, encoding: .utf8) ?? ""
                     cont.resume(returning: msg.isEmpty ? "No pude leer Recordatorios." : String(msg.prefix(160)))
                 }

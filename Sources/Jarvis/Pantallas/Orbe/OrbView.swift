@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 enum OrbState { case offline, idle, thinking }
 

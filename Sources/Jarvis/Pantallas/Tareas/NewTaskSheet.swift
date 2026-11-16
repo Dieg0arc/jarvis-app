@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 // MARK: - Nueva tarea
 
@@ -115,7 +116,7 @@ struct NewTaskSheet: View {
             "title": title.trimmingCharacters(in: .whitespacesAndNewlines),
             "priority": priority,
         ]
-        if hasDue { cmd["due"] = Writer.dueString(due) }
+        if hasDue { cmd["due"] = DueFormat.string(due) }
         let n = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         if !n.isEmpty { cmd["notes"] = n }
         store.perform(cmd, success: "Tarea creada")

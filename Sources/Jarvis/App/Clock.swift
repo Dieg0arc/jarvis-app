@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 /// Reloj de la app. Solo para pruebas: JARVIS_FAKE_NOW="08:12" simula esa hora de hoy.
 enum Clock {

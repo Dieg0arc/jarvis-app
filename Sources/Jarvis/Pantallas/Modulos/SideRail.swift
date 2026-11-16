@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 /// Barra lateral estrecha para pasar de un módulo a otro.
 struct SideRail: View {

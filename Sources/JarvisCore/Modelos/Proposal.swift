@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Propuesta de cambio (lo que Jarvis entendió y espera que confirmes)
 
-enum ProposalStatus: Hashable {
+public enum ProposalStatus: Hashable {
     case pending
     case working
     case done(String)
@@ -10,21 +10,21 @@ enum ProposalStatus: Hashable {
     case cancelled
 }
 
-struct Proposal: Hashable {
-    enum Kind: String, Hashable { case create, complete, update }
+public struct Proposal: Hashable {
+    public enum Kind: String, Hashable { case create, complete, update }
 
-    var kind: Kind
-    var rid: String = ""          // identificador de la tarea (complete / update)
-    var taskTitle: String = ""    // título actual, solo para mostrarlo
-    var list: String = ""         // lista donde se crea (create)
-    var title: String? = nil      // título nuevo (create / update)
-    var due: String? = nil        // "yyyy-MM-dd HH:mm"
-    var priority: String? = nil   // ninguna | baja | media | alta
-    var notes: String? = nil
-    var status: ProposalStatus = .pending
+    public var kind: Kind
+    public var rid: String = ""          // identificador de la tarea (complete / update)
+    public var taskTitle: String = ""    // título actual, solo para mostrarlo
+    public var list: String = ""         // lista donde se crea (create)
+    public var title: String? = nil      // título nuevo (create / update)
+    public var due: String? = nil        // "yyyy-MM-dd HH:mm"
+    public var priority: String? = nil   // ninguna | baja | media | alta
+    public var notes: String? = nil
+    public var status: ProposalStatus = .pending
 
     /// La orden que entiende reminders_write.py. Solo la usa la app cuando confirmas.
-    var command: [String: Any] {
+    public var command: [String: Any] {
         switch kind {
         case .create:
             var c: [String: Any] = ["action": "create", "list": list, "title": title ?? ""]
@@ -44,7 +44,7 @@ struct Proposal: Hashable {
         }
     }
 
-    var headline: String {
+    public var headline: String {
         switch kind {
         case .create: return "Crear tarea nueva"
         case .complete: return "Marcar como completada"
@@ -53,7 +53,7 @@ struct Proposal: Hashable {
     }
 
     /// Descripción en español, pensada para que verifiques fechas y nombres antes de confirmar.
-    var lines: [String] {
+    public var lines: [String] {
         var out: [String] = []
         switch kind {
         case .create:
@@ -74,8 +74,8 @@ struct Proposal: Hashable {
         return out
     }
 
-    static func pretty(_ due: String) -> String {
-        guard let d = Writer.parseDue(due) else { return due }
+    public static func pretty(_ due: String) -> String {
+        guard let d = DueFormat.parse(due) else { return due }
         let f = DateFormatter()
         f.locale = Locale(identifier: "es_ES")
         f.dateFormat = "EEEE d 'de' MMMM, HH:mm"

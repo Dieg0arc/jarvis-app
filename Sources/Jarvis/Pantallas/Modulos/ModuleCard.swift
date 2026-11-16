@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 /// Tarjeta del inicio que lleva a un módulo y adelanta una sola cosa.
 struct ModuleCard: View {

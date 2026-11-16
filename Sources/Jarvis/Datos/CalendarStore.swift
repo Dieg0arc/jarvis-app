@@ -1,21 +1,6 @@
 import EventKit
 import Foundation
-
-/// Un evento del calendario (de cualquier cuenta agregada al Calendario del Mac, p. ej. Google).
-struct CalEvent: Identifiable, Hashable {
-    let id: String
-    let title: String
-    let start: Date
-    let end: Date
-    let allDay: Bool
-    let calendar: String
-}
-
-enum CalendarAccess: Equatable {
-    case unknown
-    case granted
-    case denied
-}
+import JarvisCore
 
 /// Lee los eventos de un día con EventKit. Solo lectura: Jarvis nunca escribe en el calendario.
 @MainActor

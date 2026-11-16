@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 struct Bubble: View {
     let message: ChatMessage

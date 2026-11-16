@@ -2,6 +2,7 @@ import AppKit
 import AVFoundation
 import Foundation
 import Speech
+import JarvisCore
 
 /// Voz de Jarvis. Tocas el cerebro y se queda escuchando; solo atiende lo que empieza con «Jarvis».
 /// Todo ocurre dentro del Mac: el dictado es el del sistema en modo local y la voz es la del sistema.

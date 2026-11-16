@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 // MARK: - Editar una tarea
 
@@ -33,8 +34,8 @@ struct EditTaskSheet: View {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if t != task.title { cmd["title"] = t; changed = true }
         if hasDue {
-            let newDue = Writer.dueString(due)
-            let oldDue = task.due.map { Writer.dueString($0) }
+            let newDue = DueFormat.string(due)
+            let oldDue = task.due.map { DueFormat.string($0) }
             if newDue != oldDue { cmd["due"] = newDue; changed = true }
         }
         if priority != task.priority { cmd["priority"] = priority; changed = true }

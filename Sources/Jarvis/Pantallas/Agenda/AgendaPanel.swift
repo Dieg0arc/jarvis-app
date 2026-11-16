@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 /// Columna derecha: tu día en una línea de tiempo, con los eventos de tu calendario y,
 /// en los huecos libres, el plan que Jarvis propone (bloques punteados).

@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import JarvisCore
 
 /// Todo lo que «vive» mientras la app está abierta: las fuentes de datos (tareas, agenda, modelo, voz)
 /// y la conversación. La pantalla solo lo muestra y le avisa de lo que toca el usuario; aquí se decide.

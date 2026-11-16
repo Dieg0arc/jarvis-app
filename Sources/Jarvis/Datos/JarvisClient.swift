@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import JarvisCore
 
 @MainActor
 final class JarvisClient: ObservableObject {
@@ -57,10 +58,14 @@ final class JarvisClient: ObservableObject {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/bin/bash")
             p.arguments = [Config.startScript.path, "--no-open"]
-            p.standardOutput = Pipe()
-            p.standardError = Pipe()
-            try? p.run()
-            p.waitUntilExit()
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            do {
+                try p.run()
+                p.waitUntilExit()
+            } catch {
+                // Si ni siquiera pudo arrancar, esperar a que termine hundiría la app.
+            }
             await MainActor.run { self.starting = false }
             await self.checkStatus()
         }
@@ -96,7 +101,12 @@ final class JarvisClient: ObservableObject {
 
         let started = Date()
         let (data, resp) = try await URLSession.shared.data(for: req)
-        guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
+        let status = (resp as? HTTPURLResponse)?.statusCode
+        guard status == 200 else {
+            if status == 404 {
+                let name = (body["model"] as? String) ?? "el modelo"
+                throw JarvisError(message: "El modelo «\(name)» no está instalado en Ollama. Instálalo con: ollama pull \(name)")
+            }
             throw JarvisError(message: "El modelo respondió con un error.")
         }
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],

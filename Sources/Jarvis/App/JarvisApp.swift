@@ -1,8 +1,11 @@
 import SwiftUI
+import JarvisCore
 
 @main
 struct JarvisApp: App {
     init() {
+        // Escribirle a un proceso que ya murió (por ejemplo el escritor de Recordatorios) no debe cerrar la app.
+        signal(SIGPIPE, SIG_IGN)
         // Solo para pruebas: JARVIS_SELFTEST=1 ejecuta la autoprueba de escritura y sale.
         // JARVIS_SELFTEST=chat prueba la comprensión de órdenes (sin escribir nada).
         let mode = ProcessInfo.processInfo.environment["JARVIS_SELFTEST"]

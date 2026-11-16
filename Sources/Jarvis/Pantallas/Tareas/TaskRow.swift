@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 struct TaskRow: View {
     let item: TaskItem

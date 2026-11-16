@@ -1,4 +1,5 @@
 import SwiftUI
+import JarvisCore
 
 /// Solo para pruebas: JARVIS_SNAPSHOT=/ruta/captura.png guarda una imagen de la ventana y cierra la app.
 @MainActor
