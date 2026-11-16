@@ -171,7 +171,7 @@ enum ChatTest {
         for (label, ok) in gates { print("  \(ok ? "OK " : "MAL") \(label)") }
         print("(hoy \(iso(now)); mañana \(tomorrow); lunes \(monday); viernes \(friday))")
 
-        let env = ProcessInfo.processInfo.environment["JARVIS_TEST_MODELS"] ?? "qwen3.5:4b"
+        let env = ProcessInfo.processInfo.environment["JARVIS_TEST_MODELS"] ?? Config.defaultModel
         for model in env.split(separator: ",").map({ String($0) }) {
             jarvis.modelOverride = model
             print("\n== Modelo \(model) ==")

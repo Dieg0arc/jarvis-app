@@ -87,7 +87,7 @@ final class JarvisClient: ObservableObject {
         var msgs = messages
         if let system { msgs.insert(["role": "system", "content": system], at: 0) }
         var body: [String: Any] = [
-            "model": modelOverride ?? (model.isEmpty ? "qwen3.5:4b" : model),
+            "model": modelOverride ?? (model.isEmpty ? Config.defaultModel : model),
             "messages": msgs,
             "stream": false,
             "think": false,
@@ -151,7 +151,7 @@ final class JarvisClient: ObservableObject {
             messages.append(["role": m.role == .user ? "user" : "assistant", "content": m.text])
         }
         let body: [String: Any] = [
-            "model": modelOverride ?? (model.isEmpty ? "qwen3.5:4b" : model),
+            "model": modelOverride ?? (model.isEmpty ? Config.defaultModel : model),
             "messages": messages,
             "max_tokens": 800,
         ]
@@ -178,7 +178,7 @@ final class JarvisClient: ObservableObject {
         var req = authorized(Config.baseURL.appendingPathComponent("api/research"), timeout: 180)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = ["query": query, "model": model.isEmpty ? "qwen3.5:4b" : model]
+        let body: [String: Any] = ["query": query, "model": model.isEmpty ? Config.defaultModel : model]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
         let (bytes, resp) = try await URLSession.shared.bytes(for: req)

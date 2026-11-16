@@ -4,7 +4,7 @@
 
 ## Qué es
 App nativa de Mac (SwiftUI) que hace de asistente personal: módulos Inicio, Tareas, Agenda y Charla, con voz.
-Todo corre en tu Mac y es gratis. Las tareas viven en la app **Recordatorios**; el modelo de lenguaje es **Ollama** (`qwen3.5:4b`).
+Todo corre en tu Mac y es gratis. Las tareas viven en la app **Recordatorios**; el modelo de lenguaje es **Ollama** (`qwen3.5:4b-q4_K_M`).
 
 ## Cómo está armado
 Piensa en una casa: cada cuarto tiene una función, y hay **una pared gruesa** que separa el cuarto de la lógica del resto.
@@ -56,7 +56,7 @@ Las pruebas de escritura crean una tarea «ZZ…» en la lista **`Jarvis-pruebas
 - Código muerto eliminado (`NeuralLinks`, `markVoice`). La prueba de comprensión ya no compara un modelo (`9b`) que no está instalado.
 
 ## Pendiente (por orden de importancia)
-1. **Memoria: Ollama ocupa 12,6 GB** cargado (el modelo pesa 4 GB en disco; usa el motor MLX con cuantización `nvfp4`). En un Mac de 16 GB eso llena el swap (se vio 14 de 15 GB) y es la causa más probable de las lentitudes de 30-40 s. **Docker NO es el problema:** el contenedor de Jarvis usa 126 MiB y la máquina virtual de Docker ~400 MB reales. Probar un modelo equivalente en formato GGUF (`q4_K_M`, ~3 GB) y comparar memoria, velocidad y la prueba de 20 frases.
+1. ~~Memoria~~ **Resuelto el 15-nov-2026:** el modelo ahora es `qwen3.5:4b-q4_K_M` (3,2 GB cargado; el anterior `qwen3.5:4b` ocupaba 12,6 GB). Misma comprensión (20/20); cada petición tarda ~2,5 s en vez de ~0,7 s. Swap: de 14,2 GB a 4,3 GB. El modelo anterior sigue instalado: para volver, cambiar `default_model` en `~/Projects/openjarvis-local/data/config.toml`, `Config.defaultModel` y reiniciar el contenedor (`docker restart jarvis-local-jarvis-1`). **Docker NO era el problema:** el contenedor de Jarvis usa 126 MiB y la VM de Docker ~400 MB reales.
 2. **Verificar visualmente** Inicio/Tareas/Charla con la app nueva (la pantalla estaba bloqueada al probar). Instalar con `./install.sh` y abrir.
 3. Probar tú la voz de Fish (cómo suena) y que te escuche con tu micrófono.
 4. Licencias antes de cobrar: motor de voz XTTS (CPML, solo no comercial) y términos de Fish Audio.
