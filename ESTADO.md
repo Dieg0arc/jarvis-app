@@ -34,9 +34,11 @@ Datos y voz viven aparte, en `~/Projects/openjarvis-local` (otro repositorio git
 |---|---|
 | Compilar la app | `./build.sh` (genera `Jarvis.app` aquí) |
 | Instalarla | `./install.sh` (la copia a `~/Applications`) |
-| Pruebas automáticas (44) | `./tools/test.sh` |
+| Pruebas automáticas (63) | `./tools/test.sh` |
 | Prueba de escritura | `JARVIS_SELFTEST=1 .build/debug/Jarvis` |
 | Prueba de comprensión (20 frases, usa el modelo) | `JARVIS_SELFTEST=chat .build/debug/Jarvis` |
+| Generar/revisar el audio de las frases de Ultron (única vez que usa internet) | `JARVIS_SELFTEST=frases .build/debug/Jarvis` |
+| Dibujar las pantallas a PNG sin ventana (sirve con la pantalla bloqueada) | `JARVIS_SELFTEST=ui JARVIS_UI_OUT=/carpeta .build/debug/Jarvis` |
 
 Las pruebas de escritura crean una tarea «ZZ…» en la lista **`Jarvis-pruebas`** y la deshacen. Esa lista **tiene que existir** en Recordatorios (hoy existe, vacía).
 
@@ -61,3 +63,24 @@ Las pruebas de escritura crean una tarea «ZZ…» en la lista **`Jarvis-pruebas
 3. Probar tú la voz de Fish (cómo suena) y que te escuche con tu micrófono.
 4. Licencias antes de cobrar: motor de voz XTTS (CPML, solo no comercial) y términos de Fish Audio.
 5. Aún grandes: `OrbView` (200), `AgendaPanel` (242), `ChatTest` (396), `JarvisClient` (192). Ninguno urgente.
+
+## Voz de Ultron (rama `ultron-voz`, sin fusionar a `main` todavía)
+Se pidió la voz de Ultron («Álvaro», `es-ES-AlvaroNeural`) y su estilo. Decisión de diseño: **dos carriles**.
+- **Frases fijas** (saludos, «Dime, señor.», «Enseguida, señor.», las preguntas de la rutina…): voz de Ultron, generadas UNA vez
+  como audio en `~/Projects/openjarvis-local/voice/ultron/` y reproducidas sin internet y al instante. Solo esos 18 textos
+  fijos (sin datos personales) viajaron a Microsoft, una sola vez. Catálogo: `Sources/JarvisCore/Voz/Phrases.swift`.
+- **Todo lo personal** (resumen con tus tareas, respuestas del modelo): voz local de Jarvis (XTTS/Piper). Nunca sale del Mac.
+  Mandar también eso por Álvaro NO está activado: dejaría de ser privado y `edge-tts` es un servicio no oficial de Microsoft.
+- **Orbe con 4 estados:** reposo y escuchando (azul), pensando (ámbar, anillos rápidos), hablando (late con el volumen real de la voz
+  vía `VoiceMeter`), apagado. Se ven en `Pantallas/Orbe/OrbView.swift`.
+- **Respuesta instantánea:** al darle una orden por voz, contesta en el acto con una frase guardada mientras el modelo piensa.
+- **Rutina de la mañana por voz** (`MorningRoutine`, lógica pura y probada): «Jarvis, ¿estás ahí?» → «¿Comenzamos?» → saludo +
+  resumen real de tareas y agenda (`Briefing.spoken`) → «¿su playlist?» → «¿trabajo o páginas?». «No más por hoy» la corta en
+  cualquier paso. Solo abre destinos de una lista cerrada (`RoutineLink`) cuyas direcciones están en
+  `~/Projects/openjarvis-local/routine.json` (fuera de git). No escribe en tus tareas, por eso no pide clic.
+- Ultron (`~/jarvis`) NO está corriendo ni se enciende solo (revisado: sin agente de inicio). Queda intacto en su carpeta.
+  No correr los dos a la vez: se pelearían por el micrófono.
+
+**Sin verificar (requiere oído y micrófono reales):** cómo suena, que reconozca «Jarvis, ¿estás ahí?» y las respuestas de la
+rutina, el permiso de Automatización de Spotify la primera vez, que Brave abra los enlaces, y la lista de Tareas dibujada.
+**Para probarla:** `git switch ultron-voz && ./build.sh && ./install.sh` (reemplaza la app instalada; cerrarla antes).

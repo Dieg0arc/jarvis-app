@@ -37,13 +37,17 @@ extension AppModel {
 
     func sendMessage(byVoice: Bool) {
         let q = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, jarvis.online, !jarvis.thinking else { return }
+        guard !q.isEmpty else { return }
+        // La rutina de la mañana no usa el modelo (responde con frases guardadas), así que va antes de las demás comprobaciones.
+        if routineHandles(q) { input = ""; return }
+        guard jarvis.online, !jarvis.thinking else { return }
         voice.replyByVoice = byVoice
         voice.stopSpeaking()
         input = ""
         chat.append(ChatMessage(role: .user, text: q))
 
         if Intent.isBriefing(q) {
+            if byVoice { ackByVoice(command: false) }
             Task { await runBriefing(waitForTasks: false) }
             return
         }
@@ -66,6 +70,8 @@ extension AppModel {
         }
 
         let heuristic = Intent.isCommand(q, hasRecentContext: focus != nil)
+        // Por voz, contesta al instante con una frase guardada mientras el modelo piensa (~2,5 s).
+        if byVoice { ackByVoice(command: heuristic) }
         let history = chat
         Task {
             let started = Date()

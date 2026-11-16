@@ -9,6 +9,7 @@ import JarvisCore
 ///   AppModel.swift                 estado + arranque
 ///   AppModel+Conversacion.swift    enviar, interpretar órdenes, confirmar o cancelar tarjetas
 ///   AppModel+Resumen.swift         saludo y resumen del día
+///   AppModel+Rutina.swift          rutina de la mañana por voz y respuesta instantánea
 @MainActor
 final class AppModel: ObservableObject {
     let tasks = TaskStore()
@@ -22,6 +23,9 @@ final class AppModel: ObservableObject {
     /// Evitan repetir el resumen mientras uno está en marcha o ya se hizo.
     var briefing = false
     var seeded = false
+    /// La rutina de la mañana por voz (ver AppModel+Rutina.swift).
+    var routine = MorningRoutine()
+    var routineToken = 0
 
     private var forwarding = Set<AnyCancellable>()
 
@@ -46,7 +50,10 @@ final class AppModel: ObservableObject {
         default: break
         }
         if !jarvis.online { return .offline }
-        return (jarvis.thinking || voice.hearing || voice.awake || voice.speaking) ? .thinking : .idle
+        if voice.speaking { return .speaking }                       // habla: late con su volumen real
+        if jarvis.thinking { return .thinking }                      // el modelo piensa: ámbar
+        if voice.active || voice.hearing || voice.awake { return .listening }   // te escucha: azul vivo
+        return .idle
     }
 
     var orbCaption: String {

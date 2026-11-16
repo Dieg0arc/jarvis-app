@@ -1,0 +1,71 @@
+import Foundation
+import JarvisCore
+
+/// Las direcciones que la rutina de la mañana puede abrir. Viven en `routine.json` (en openjarvis-local, fuera de git),
+/// no en el código. Solo se abre lo que esté en la lista cerrada `RoutineLink`, y solo si la dirección tiene un
+/// formato válido: nada de lo que se diga en voz alta decide qué se abre.
+///
+/// routine.json:  { "spotify": "spotify:playlist:XXXX", "meet": "https://…", "webture": "https://…",
+///                  "github": "https://…", "browser": "Brave Browser" }
+struct RoutineConfig {
+    var spotify: String?
+    var meet: String?
+    var webture: String?
+    var github: String?
+    var browser: String?
+
+    static var file: URL { Config.projectDir.appendingPathComponent("routine.json") }
+
+    static func load() -> RoutineConfig {
+        guard let data = try? Data(contentsOf: file),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return RoutineConfig() }
+        return RoutineConfig(spotify: obj["spotify"], meet: obj["meet"], webture: obj["webture"],
+                             github: obj["github"], browser: obj["browser"])
+    }
+
+    // MARK: Validación
+
+    static func isValidSpotifyURI(_ s: String) -> Bool {
+        s.range(of: #"^spotify:(playlist|album|track):[A-Za-z0-9]{10,40}$"#, options: .regularExpression) != nil
+    }
+
+    static func isValidWebURL(_ s: String) -> Bool {
+        guard let u = URL(string: s), u.scheme == "https", let host = u.host, !host.isEmpty else { return false }
+        return true
+    }
+
+    static func isValidAppName(_ s: String) -> Bool {
+        s.range(of: #"^[A-Za-z0-9 ._-]{1,40}$"#, options: .regularExpression) != nil
+    }
+
+    // MARK: Abrir
+
+    /// Abre un destino de la lista cerrada. Devuelve falso si no está configurado o no es válido.
+    @discardableResult
+    func open(_ link: RoutineLink) -> Bool {
+        switch link {
+        case .playlist:
+            guard let uri = spotify, Self.isValidSpotifyURI(uri) else { return false }
+            // El URI ya está validado (solo letras y números), así que cabe en el guion sin comillas raras.
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            p.arguments = ["-e", "tell application \"Spotify\" to play track \"\(uri)\""]
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            return (try? p.run()) != nil
+        case .meet: return openWeb(meet)
+        case .webture: return openWeb(webture)
+        case .github: return openWeb(github)
+        }
+    }
+
+    private func openWeb(_ url: String?) -> Bool {
+        guard let url, Self.isValidWebURL(url) else { return false }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        if let b = browser, Self.isValidAppName(b) { p.arguments = ["-a", b, url] } else { p.arguments = [url] }
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        return (try? p.run()) != nil
+    }
+}

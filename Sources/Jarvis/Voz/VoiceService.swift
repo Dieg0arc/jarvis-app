@@ -56,6 +56,9 @@ final class VoiceService: NSObject, ObservableObject, AVSpeechSynthesizerDelegat
     var piperProcess: Process?
     var xttsProcess: Process?
     var playCont: CheckedContinuation<Void, Never>?
+    /// Volumen real de la voz que suena ahora (lo lee el orbe).
+    let meter = VoiceMeter()
+    var meterTask: Task<Void, Never>?
     /// La voz de Jarvis (timbre de la película, en español) ya cargó y puede hablar.
     @Published var xttsReady = false
     lazy var recognizer: SFSpeechRecognizer? = Self.makeRecognizer()

@@ -107,7 +107,7 @@ extension VoiceService {
             awake = true
             awakeUntil = Date().addingTimeInterval(15)
             onEvent?("despierto")
-            speak("Dime, señor.", force: true)
+            say([.phrase(Phrases.wake)])
             if !speaking { restartSegment(after: 0.2) }
         } else if awake {
             awake = false

@@ -1,7 +1,12 @@
 import SwiftUI
 import JarvisCore
 
-enum OrbState { case offline, idle, thinking }
+/// Los cuatro estados del cerebro (y apagado):
+///  · idle       en reposo, azul tranquilo
+///  · listening  te escucha (micrófono abierto), azul más vivo
+///  · thinking   el modelo está pensando, ámbar con anillos rápidos
+///  · speaking   habla: el núcleo late con el volumen real de la voz
+enum OrbState { case offline, idle, listening, thinking, speaking }
 
 /// Estado continuo de la animación. Suaviza los cambios entre estados para que
 /// el orbe acelere y se calme de forma fluida, sin saltos.
@@ -9,21 +14,29 @@ final class OrbSim {
     var angle = 0.0
     var activity = 0.35   // ~0 apagado, ~0.35 reposo, 1 pensando
     var online = 1.0      // 0 desconectado, 1 conectado
+    var amber = 0.0       // 0 azul, 1 ámbar (pensando)
+    var voice = 0.0       // volumen suavizado de la voz que suena
     private var last: Date?
 
-    func advance(to now: Date, state: OrbState) {
+    /// `level`: volumen real de la voz (0 a 1). Solo se usa mientras habla.
+    func advance(to now: Date, state: OrbState, level: Double = 0) {
         let dt = min(0.1, last.map { now.timeIntervalSince($0) } ?? 0.016)
         last = now
+        voice += (level - voice) * min(1, dt * 14)
         let targetActivity: Double
         let targetOnline: Double
         switch state {
         case .offline: targetActivity = 0.05; targetOnline = 0
         case .idle: targetActivity = 0.35; targetOnline = 1
+        case .listening: targetActivity = 0.55; targetOnline = 1
         case .thinking: targetActivity = 1.0; targetOnline = 1
+        case .speaking: targetActivity = 0.50 + 0.50 * voice; targetOnline = 1
         }
-        let k = min(1, dt * 2.5)
+        // Al hablar el orbe sigue la voz de cerca; en los demás estados cambia con calma.
+        let k = min(1, dt * (state == .speaking ? 9 : 2.5))
         activity += (targetActivity - activity) * k
-        online += (targetOnline - online) * k
+        online += (targetOnline - online) * min(1, dt * 2.5)
+        amber += ((state == .thinking ? 1.0 : 0.0) - amber) * min(1, dt * 3)
         angle += dt * (0.10 + 0.95 * activity)
     }
 }
@@ -35,12 +48,14 @@ struct OrbView: View {
     let state: OrbState
     /// Versión pequeña (sin marcas finas ni texto) para usarla como icono.
     var compact = false
+    /// Volumen real de la voz de Jarvis; el orbe lo lee en cada cuadro mientras habla.
+    var meter: VoiceMeter? = nil
     @State private var sim = OrbSim()
 
     var body: some View {
         TimelineView(.animation) { tl in
             Canvas { ctx, size in
-                sim.advance(to: tl.date, state: state)
+                sim.advance(to: tl.date, state: state, level: meter?.level ?? 0)
                 OrbView.render(&ctx, size: size, sim: sim, time: tl.date.timeIntervalSinceReferenceDate, compact: compact)
             }
         }
@@ -53,7 +68,7 @@ struct OrbView: View {
         return x - floor(x)
     }
 
-    static func blend(online: Double, activity: Double) -> Color {
+    static func blend(online: Double, activity: Double, amber: Double = 0) -> Color {
         typealias RGB = (Double, Double, Double)
         func mix(_ a: RGB, _ b: RGB, _ t: Double) -> RGB {
             (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t, a.2 + (b.2 - a.2) * t)
@@ -63,7 +78,9 @@ struct OrbView: View {
         let think: RGB = (0.55, 0.92, 1.00)
         let base = mix(off, idle, online)
         let t = max(0, min(1, (activity - 0.35) / 0.65))
-        let c = mix(base, think, t)
+        let lit = mix(base, think, t)
+        let warm: RGB = (1.00, 0.72, 0.22)        // ámbar de «pensando»
+        let c = mix(lit, warm, max(0, min(1, amber)))
         return Color(.sRGB, red: c.0, green: c.1, blue: c.2, opacity: 1)
     }
 
@@ -100,7 +117,7 @@ struct OrbView: View {
         let act = sim.activity
         let on = sim.online
         let presence = 0.35 + 0.65 * on
-        let main = blend(online: on, activity: act)
+        let main = blend(online: on, activity: act, amber: sim.amber)
         let breath = 0.5 + 0.5 * sin(time * (1.2 + 1.8 * act))
         let a = sim.angle
         let line = compact ? max(1.2, U / 60) : max(1, U / 190)          // grosor base que escala con el tamaño

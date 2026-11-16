@@ -95,19 +95,40 @@ extension VoiceService {
     }
 
     /// Reproduce un archivo y espera a que termine (o a que lo cortes).
-    func play(_ url: URL) async {
+    /// Por defecto borra el archivo al terminar (son temporales); las frases guardadas piden `keepFile`.
+    func play(_ url: URL, keepFile: Bool = false) async {
         guard let p = try? AVAudioPlayer(contentsOf: url) else { return }
         p.delegate = self
+        p.isMeteringEnabled = true
         player = p
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             playCont = cont
-            if !p.play() { playCont = nil; cont.resume() }
+            if p.play() { startMeter(p) } else { playCont = nil; cont.resume() }
         }
-        try? FileManager.default.removeItem(at: url)
+        meterTask?.cancel()
+        meter.level = 0
+        if !keepFile { try? FileManager.default.removeItem(at: url) }
+    }
+
+    /// Mide el volumen real de lo que suena, 25 veces por segundo, para que el orbe lata con la voz.
+    func startMeter(_ p: AVAudioPlayer) {
+        meterTask?.cancel()
+        meterTask = Task { [weak self, weak p] in
+            while !Task.isCancelled {
+                guard let self, let p, p.isPlaying else { break }
+                p.updateMeters()
+                let db = Double(p.averagePower(forChannel: 0))          // de -160 (silencio) a 0 (máximo)
+                let x = max(0, (db + 48) / 40)                          // -48 dB ≈ silencio … -8 dB ≈ fuerte
+                self.meter.level = min(1, pow(x, 0.8))
+                try? await Task.sleep(nanoseconds: 40_000_000)
+            }
+            self?.meter.level = 0
+        }
     }
 
     func endPlayback() {
         player = nil
+        meter.level = 0
         let c = playCont
         playCont = nil
         c?.resume()

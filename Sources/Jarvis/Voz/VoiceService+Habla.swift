@@ -25,14 +25,13 @@ extension VoiceService {
         return out.trimmingCharacters(in: .whitespaces)
     }
 
-    func speak(_ raw: String, force: Bool = false) {
-        let text = Self.speakable(raw)
-        guard (voiceReplies || force), !text.isEmpty else { return }
+    /// Prepara el terreno para hablar: corta lo que sonaba y calla el micrófono (para que no se escuche a sí mismo).
+    /// Devuelve la ficha de esta locución: si llega otra después, la ficha vieja deja de valer y la vieja se calla.
+    func beginSpeaking() -> Int {
         synth.stopSpeaking(at: .immediate)
         player?.stop()
         endPlayback()
         piperProcess?.terminate()
-        // Mientras Jarvis habla, el micrófono se queda quieto para que no se escuche a sí mismo.
         if active {
             muted = true
             shared.set(muted: true)
@@ -41,35 +40,75 @@ extension VoiceService {
             hearing = false
         }
         speakToken += 1
-        let token = speakToken
         speaking = true
+        return speakToken
+    }
+
+    /// Dice un texto con la voz local de Jarvis. Respeta «Respuestas en voz» salvo que se fuerce.
+    func speak(_ raw: String, force: Bool = false) {
+        let text = Self.speakable(raw)
+        guard (voiceReplies || force), !text.isEmpty else { return }
+        say([.text(text)])
+    }
+
+    /// Dice varias cosas seguidas y vuelve a escuchar al final:
+    ///  · una frase fija suena con la voz de Ultron, desde su audio guardado (al instante, sin internet);
+    ///    si ese audio aún no existe, se dice con la voz local;
+    ///  · un texto suena con la voz local de Jarvis (puede llevar datos tuyos, por eso nunca sale del Mac).
+    func say(_ items: [Spoken]) {
+        let token = beginSpeaking()
         Task { [weak self] in
             guard let self else { return }
-            let parts = Self.chunks(text)
-            var next: Task<URL?, Never>? = Task { await self.synthesize(parts[0]) }
-            for i in parts.indices {
-                let url = await next?.value
-                if i + 1 < parts.count {
-                    let t = parts[i + 1]
-                    next = Task { await self.synthesize(t) }
-                } else { next = nil }
+            for item in items {
                 guard token == self.speakToken else { return }
-                guard let url else {
-                    // Plan B: la voz del sistema con lo que falta.
-                    let u = AVSpeechUtterance(string: parts[i...].joined(separator: " "))
-                    u.voice = Self.bestVoice()
-                    u.rate = 0.5
-                    u.pitchMultiplier = 0.95
-                    self.synth.speak(u)
-                    return
+                switch item {
+                case .phrase(let p):
+                    if let url = PhraseAudio.url(for: p) { await self.play(url, keepFile: true) }
+                    else if await !self.speakLocal(p.text, token: token) { return }
+                case .text(let t):
+                    guard !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                    if await !self.speakLocal(t, token: token) { return }
+                case .summary:
+                    continue          // quien lo pidió debe sustituirlo por el texto real antes de hablar
                 }
-                await self.play(url)
             }
             if token == self.speakToken {
                 self.speaking = false
                 self.resumeListening()
             }
         }
+    }
+
+    /// Texto con la voz local, en pedazos cortos (se oye el primero mientras se prepara el siguiente).
+    /// Devuelve falso si lo cortaron o si hubo que recurrir a la voz del sistema (que termina por su cuenta).
+    private func speakLocal(_ text: String, token: Int) async -> Bool {
+        let parts = Self.chunks(text)
+        var next: Task<URL?, Never>? = Task { await self.synthesize(parts[0]) }
+        for i in parts.indices {
+            let url = await next?.value
+            if i + 1 < parts.count {
+                let t = parts[i + 1]
+                next = Task { await self.synthesize(t) }
+            } else { next = nil }
+            guard token == speakToken else { return false }
+            guard let url else {
+                // Plan B: la voz del sistema con lo que falta.
+                let u = AVSpeechUtterance(string: parts[i...].joined(separator: " "))
+                u.voice = Self.bestVoice()
+                u.rate = 0.5
+                u.pitchMultiplier = 0.95
+                synth.speak(u)
+                return false
+            }
+            await play(url)
+        }
+        return token == speakToken
+    }
+
+    /// Deja el micrófono abierto para una respuesta sin necesidad de decir «Jarvis» otra vez.
+    func expectAnswer(seconds: Double = 15) {
+        awake = true
+        awakeUntil = Date().addingTimeInterval(seconds)
     }
 
     func stopSpeaking() {

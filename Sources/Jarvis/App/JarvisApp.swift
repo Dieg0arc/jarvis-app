@@ -9,7 +9,7 @@ struct JarvisApp: App {
         // Solo para pruebas: JARVIS_SELFTEST=1 ejecuta la autoprueba de escritura y sale.
         // JARVIS_SELFTEST=chat prueba la comprensión de órdenes (sin escribir nada).
         let mode = ProcessInfo.processInfo.environment["JARVIS_SELFTEST"]
-        if mode == "1" || mode == "chat" || mode == "briefing" || mode == "calendar" || mode == "voice" || mode == "listen" {
+        if mode == "1" || mode == "chat" || mode == "briefing" || mode == "calendar" || mode == "voice" || mode == "listen" || mode == "frases" || mode == "ui" {
             setvbuf(stdout, nil, _IONBF, 0)   // que la salida de las pruebas se vea al instante
             Task { @MainActor in
                 switch mode {
@@ -18,6 +18,8 @@ struct JarvisApp: App {
                 case "calendar": await ChatTest.calendarCheck()
                 case "voice": await ChatTest.voiceCheck()
                 case "listen": await ChatTest.listenLive()
+                case "frases": await FrasesTest.run()
+                case "ui": await UITest.run()
                 default: await SelfTest.run()
                 }
                 fflush(stdout)

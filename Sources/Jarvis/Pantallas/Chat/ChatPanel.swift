@@ -47,7 +47,7 @@ struct ChatPanel: View {
         GlassCard {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    OrbView(state: orbState, compact: true)
+                    OrbView(state: orbState, compact: true, meter: voice.meter)
                         .frame(width: 46, height: 46)
                         .contentShape(Circle())
                         .onTapGesture { onToggleVoice() }

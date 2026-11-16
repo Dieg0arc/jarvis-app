@@ -1,0 +1,44 @@
+import AVFoundation
+import Foundation
+import JarvisCore
+
+/// JARVIS_SELFTEST=frases: genera el audio que falte de las frases fijas (voz de Ultron) y revisa que cada archivo
+/// sea audio de verdad (que dure y que no esté en silencio). Es la única vez que se necesita internet.
+@MainActor
+enum FrasesTest {
+    static func run() async {
+        let total = Phrases.all.count
+        print("frases fijas: \(total) | con audio guardado: \(total - PhraseAudio.missing.count) | faltan: \(PhraseAudio.missing.count)")
+        print("carpeta: \(PhraseAudio.dir.path)")
+        if !PhraseAudio.missing.isEmpty {
+            let started = Date()
+            let r = await PhraseAudio.generateMissing()
+            for g in r.generated { print(String(format: "  generada %@ en %.2f s", g.id, g.seconds)) }
+            for f in r.failed { print("  FALLÓ: \(f)") }
+            print(String(format: "generadas %d, fallidas %d, total %.1f s", r.generated.count, r.failed.count, Date().timeIntervalSince(started)))
+        }
+        // Revisión de cada archivo: duración y volumen medio (un archivo mudo o cortado se nota aquí).
+        var bad = 0
+        for p in Phrases.all {
+            guard let url = PhraseAudio.url(for: p), let (dur, rms) = measure(url) else {
+                print("  FALTA o ilegible: \(p.id)"); bad += 1; continue
+            }
+            let ok = dur > 0.6 && rms > 0.01
+            if !ok { bad += 1 }
+            print(String(format: "  %@ %-18@ %5.2f s  volumen %.3f  «%@»", ok ? "ok " : "MAL", p.id as NSString, dur, rms, String(p.text.prefix(46)) as NSString))
+        }
+        print(bad == 0 ? "todas las frases tienen audio válido" : "MAL: \(bad) frase(s) sin audio válido")
+    }
+
+    /// (duración en segundos, volumen RMS) leyendo el archivo; sin reproducir nada.
+    static func measure(_ url: URL) -> (Double, Double)? {
+        guard let f = try? AVAudioFile(forReading: url) else { return nil }
+        let frames = AVAudioFrameCount(f.length)
+        guard frames > 0, let buf = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: frames),
+              (try? f.read(into: buf)) != nil, let ch = buf.floatChannelData?[0] else { return nil }
+        var sum: Float = 0
+        for i in 0..<Int(buf.frameLength) { sum += ch[i] * ch[i] }
+        let rms = (sum / Float(max(1, buf.frameLength))).squareRoot()
+        return (Double(f.length) / f.processingFormat.sampleRate, Double(rms))
+    }
+}

@@ -12,7 +12,7 @@ struct HomeView: View {
 
     private var orbBlock: some View {
         VStack(spacing: 6) {
-            OrbView(state: model.orbState)
+            OrbView(state: model.orbState, meter: voice.meter)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .frame(minHeight: 150)
                 .contentShape(Rectangle())
