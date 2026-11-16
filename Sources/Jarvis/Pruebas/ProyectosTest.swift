@@ -1,0 +1,123 @@
+import Foundation
+import JarvisCore
+
+/// JARVIS_SELFTEST=proyectos JARVIS_SIN_ABRIR=1 JARVIS_PROYECTOS_DIR=<carpeta vacía de prueba>
+/// Recorre de punta a punta lo de «voy a trabajar en Fingest» por el MISMO `sendMessage` de la ventana:
+/// enseñar (con un mensaje como el tuyo) → «sí» → abrir. No abre nada de verdad y no toca tus proyectos: las carpetas y
+/// el PDF son de mentira (dentro de tu carpeta personal, y se borran al final) y `proyectos.json` va a la carpeta de prueba.
+@MainActor
+enum ProyectosTest {
+    static func run() async {
+        let fm = FileManager.default
+        let env = ProcessInfo.processInfo.environment
+        guard env["JARVIS_SIN_ABRIR"] != nil, let testDir = env["JARVIS_PROYECTOS_DIR"], !testDir.isEmpty else {
+            print("Esta prueba necesita JARVIS_SIN_ABRIR=1 y JARVIS_PROYECTOS_DIR=<carpeta vacía de prueba>: así no abre nada ni toca tus proyectos.")
+            return
+        }
+        try? fm.createDirectory(atPath: testDir, withIntermediateDirectories: true)
+        try? fm.removeItem(atPath: testDir + "/proyectos.json")
+
+        // Un «Fingest» de mentira, con la misma forma que el tuyo.
+        let root = URL(fileURLWithPath: ProjectLauncher.home).appendingPathComponent(".jarvis-prueba-proyectos-\(UUID().uuidString.prefix(8))")
+        let proyecto = root.appendingPathComponent("Proyecto")
+        let front = proyecto.appendingPathComponent("Fingest-Front/frontend_fingest")
+        let back = proyecto.appendingPathComponent("softure_fingest")
+        let pdf = proyecto.appendingPathComponent("FORMATO GUIA DEL PROYECTO (información base).pdf")
+        defer {
+            try? fm.removeItem(at: root)
+            try? fm.removeItem(atPath: testDir + "/proyectos.json")
+        }
+        for dir in [front, back] {
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try? Data(#"{"scripts":{"dev":"vite"}}"#.utf8).write(to: dir.appendingPathComponent("package.json"))
+        }
+        try? Data("%PDF-1.4".utf8).write(to: pdf)
+
+        let m = AppModel()
+        func decir(_ frase: String) async -> (texto: String, abierto: [String]) {
+            RoutineConfig.abiertoEnPruebas = []
+            let n = m.chat.count
+            m.input = frase
+            m.sendMessage(byVoice: false)
+            for _ in 0..<50 {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                if m.chat.count > n + 1, !m.jarvis.thinking { break }
+            }
+            return (m.chat.last?.text ?? "", RoutineConfig.abiertoEnPruebas)
+        }
+        let check = SondaTest.check
+        let file = ProjectsFile.file
+
+        print("== Enseñar: un mensaje como el tuyo (carpetas, local, PDF y una ruta con error) ==")
+        let enseñanza = """
+        Jarvis esto es todo lo que uso para mi proyecto fingest   este archivo es todo sobre el proyecto: \(proyecto.path)/Gestionst
+        http://localhost:5173/
+
+        estas son las URL de donde guardo
+
+        mi front: \(front.path)
+        mi back: \(back.path)
+
+
+        este archivo es todo sobre el proyecto: \(pdf.path)
+        """
+        var r = await decir(enseñanza)
+        print("   Jarvis: \(r.texto)")
+        check(r.texto.contains("¿Guardo el proyecto «Fingest»"), "entiende el nombre «Fingest» (en mayúscula, aunque lo escribiste en minúscula)")
+        check(r.texto.contains("3 terminales (front, front servidor, back servidor)"), "arma 3 terminales: Claude en el front y un servidor por carpeta")
+        check(r.texto.contains("1 archivo") && r.texto.contains("localhost:5173"), "entiende el PDF y la dirección local")
+        check(r.texto.contains("No encontré") && r.texto.contains("Gestionst"), "avisa de la ruta que no existe («…/Gestionst»)")
+        check(m.pendingProject != nil && !fm.fileExists(atPath: file.path), "pregunta y NO guarda nada hasta el «sí»")
+        check(r.abierto.isEmpty, "no abre nada mientras enseñas (abre \(r.abierto))")
+
+        print("\n== Decir «sí» ==")
+        r = await decir("sí")
+        print("   Jarvis: \(r.texto)")
+        let book = ProjectsFile.load()
+        let p = book?.proyectos.first
+        check(r.texto.contains("Guardado") && book?.proyectos.count == 1, "lo guarda")
+        check(p?.terminales.count == 3 && p?.archivos == [pdf.path] && p?.local == "http://localhost:5173/", "guardó 3 terminales, el PDF y el local")
+        check(p?.terminales.first?.comandos == ["claude"] && p?.terminales.dropFirst().first?.comandos == ["npm run dev"], "Claude Code en el front y «npm run dev» en los servidores")
+        let perms = (try? fm.attributesOfItem(atPath: file.path))?[.posixPermissions] as? Int
+        check(perms == 0o600, "proyectos.json queda con permiso 600 (\(perms.map { String($0, radix: 8) } ?? "?"))")
+
+        print("\n== «Voy a trabajar en Fingest» (también como lo escribe el dictado) ==")
+        for frase in ["voy a trabajar en Fingest", "vamos a trabajar en fin gest"] {
+            r = await decir(frase)
+            print("   «\(frase)» → \(r.texto)")
+            let esperado: Set<String> = ["terminal:front", "terminal:front servidor", "terminal:back servidor", "archivo:\(pdf.path)", "local:http://localhost:5173/"]
+            check(Set(r.abierto) == esperado, "abre las 3 terminales, el PDF y localhost (abrió \(r.abierto.count): \(r.abierto.map { $0.prefix(26) }))")
+            check(r.texto.contains("Enseguida") && r.texto.contains("3 terminales") && r.texto.contains("1 archivo"), "lo cuenta: «\(r.texto.prefix(80))…»")
+        }
+
+        print("\n== Después de abrir: ofrece la playlist y luego las novedades de IA ==")
+        r = await decir("voy a trabajar en Fingest")
+        check(r.texto.hasSuffix(ProjectTalk.askPlaylist) && m.projectFollowUp == .playlist, "ofrece la playlist al final: «…\(r.texto.suffix(34))»")
+        r = await decir("sí")
+        check(r.abierto == ["playlist"] && r.texto.contains("Reproduciendo") && r.texto.contains("novedades de IA") && m.projectFollowUp == .news, "«sí» → pone la playlist y ofrece las novedades: «\(r.texto)»")
+        r = await decir("no")
+        check(r.texto.contains("A la orden") && m.projectFollowUp == nil, "«no» a las novedades → «\(r.texto)»")
+        _ = await decir("voy a trabajar en Fingest")
+        r = await decir("no")
+        check(r.abierto.isEmpty && r.texto.contains("novedades de IA") && m.projectFollowUp == .news, "«no» a la playlist: no la pone y ofrece las novedades")
+        _ = await decir("no")
+        r = await decir("qué hora es")
+        check(m.projectFollowUp == nil, "otra pregunta cualquiera no deja nada pendiente")
+
+        print("\n== Repetir lo mismo no duplica ==")
+        r = await decir("tengo un proyecto que se llama Fingest, mi front: \(front.path)")
+        check(r.texto.contains("Ya tengo todo eso") && m.pendingProject == nil, "«\(r.texto)»")
+
+        print("\n== Decir «no» no guarda ==")
+        r = await decir("tengo un proyecto que se llama Zaza, estos son los links: https://github.com/diego/zaza")
+        check(r.texto.contains("¿Guardo el proyecto «Zaza»"), "pregunta por Zaza")
+        r = await decir("no")
+        check(r.texto.contains("No lo guardo") && ProjectsFile.load()?.proyectos.count == 1, "«no» → «\(r.texto)» y siguen 1 solo proyecto")
+
+        print("\n== Un nombre que no conoce ==")
+        r = await decir("voy a trabajar en Quimera")
+        check(r.texto.contains("No conozco «Quimera»") && r.abierto.isEmpty, "ofrece aprenderlo: «\(r.texto.prefix(60))…»")
+
+        print("\n\(SondaTest.bad == 0 ? "TODO BIEN" : "HAY \(SondaTest.bad) FALLOS")")
+    }
+}

@@ -204,6 +204,14 @@ struct SmallTalkTests {
         #expect(s == "Buenos días, señor. Por cierto, tiene una tarea vencida: Pagar la luz. ¿Quiere que empecemos por ahí?")
     }
 
+    @Test("de madrugada saluda con «Buenas noches», no con «Buenos días»")
+    func saludoDeMadrugada() {
+        #expect(greetingText(fecha(2026, 11, 16, 1, 26)) == "Buenas noches")
+        #expect(greetingText(fecha(2026, 11, 16, 4, 59)) == "Buenas noches")
+        #expect(greetingText(fecha(2026, 11, 16, 5, 0)) == "Buenos días")
+        #expect(greetingText(fecha(2026, 11, 16, 15, 0)) == "Buenas tardes")
+    }
+
     @Test("sin nada urgente, no vuelca tus tareas")
     func saludoSinAviso() {
         let t = [tarea("Leer", due: fecha(2026, 11, 25, 9))]

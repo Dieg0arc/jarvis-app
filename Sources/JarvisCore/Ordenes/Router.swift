@@ -86,11 +86,12 @@ public enum Router {
     private static let musicWords = ["playlist", "musica", "cancion", "canciones", "spotify", "volumen"]
 
     public static let cantDoMessage =
-        "Eso todavía no puedo hacerlo, señor. Puedo manejar sus tareas, contarle su día, reproducir su playlist y abrir su universidad (Moodle, Q10 y GitHub) y contarle novedades de IA o del gym."
+        "Eso todavía no puedo hacerlo, señor. Puedo manejar sus tareas, contarle su día, reproducir su playlist, abrir su universidad (Moodle, Q10 y GitHub), abrir sus proyectos y contarle novedades de IA o del gym."
 
     // MARK: Decidir
 
-    public static func decide(_ text: String, hasRecentContext: Bool = false, projects: ProjectBook = ProjectBook()) -> Route {
+    public static func decide(_ text: String, hasRecentContext: Bool = false, projects: ProjectBook = ProjectBook(),
+                              inspect: PathInspector = { _ in .missing }) -> Route {
         let t = spaced(text)
         let w = words(text)
         guard !w.isEmpty else { return .chat }
@@ -125,7 +126,7 @@ public enum Router {
 
         // Te enseña un proyecto con sus enlaces («tengo un proyecto que se llama X…»). Va ANTES de crear tareas:
         // «agrega este link a X» tiene un verbo de crear, pero no es una tarea.
-        if let draft = ProjectTalk.teach(text, book: projects) { return .teachProject(draft) }
+        if let draft = ProjectTalk.teach(text, book: projects, inspect: inspect) { return .teachProject(draft) }
 
         // 3) Crear una tarea: SOLO si lo pides explícito
         if createCue(t, w) && !isQuestion {

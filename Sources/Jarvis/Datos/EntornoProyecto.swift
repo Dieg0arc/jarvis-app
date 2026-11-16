@@ -1,0 +1,137 @@
+import Foundation
+import JarvisCore
+
+/// Abre el entorno de un proyecto: una pestaña de Warp por terminal (con su carpeta y sus comandos), los archivos
+/// (PDF…) y, cuando el servidor responde, la dirección local. Todo sale de `proyectos.json`, que escribiste tú.
+///
+/// Seguridad: nada de lo que se diga se ejecuta. Los comandos son SOLO los de `ProjectBook.allowedCommands`; las carpetas
+/// y archivos tienen que existir DENTRO de tu carpeta personal; los archivos solo se abren si son documentos o imágenes
+/// (nunca programas ni scripts). Warp recibe un «Tab Config» que Jarvis escribe en `~/.warp/tab_configs/jarvis_*.toml`.
+enum ProjectLauncher {
+    /// Tipos de archivo que se pueden abrir con su aplicación de siempre.
+    static let openableExtensions: Set<String> = ["pdf", "md", "txt", "docx", "doc", "xlsx", "pptx", "csv", "png", "jpg", "jpeg", "svg"]
+
+    static var home: String { FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path }
+    static var warpDir: URL { URL(fileURLWithPath: home).appendingPathComponent(".warp/tab_configs") }
+    /// Solo para pruebas (JARVIS_SIN_ABRIR=1): no abre nada de verdad, solo anota qué habría abierto.
+    static var simulated: Bool { ProcessInfo.processInfo.environment["JARVIS_SIN_ABRIR"] != nil }
+
+    // MARK: Qué hay en una ruta
+
+    /// Carpeta, archivo que se puede abrir, o nada. Solo cuenta lo que está dentro de tu carpeta personal.
+    static func inspect(_ path: String) -> PathKind {
+        guard ProjectBook.isValidPath(path) else { return .missing }
+        let url = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+        guard url.path.hasPrefix(home + "/") else { return .missing }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else { return .missing }
+        if isDir.boolValue { return .folder(hasDevScript: hasDevScript(url.appendingPathComponent("package.json"))) }
+        return openableExtensions.contains(url.pathExtension.lowercased()) ? .file : .missing
+    }
+
+    /// ¿El `package.json` tiene el script «dev»? (solo se miran los nombres de los scripts)
+    static func hasDevScript(_ packageJSON: URL) -> Bool {
+        guard let data = try? Data(contentsOf: packageJSON),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let scripts = obj["scripts"] as? [String: Any] else { return false }
+        return scripts["dev"] != nil
+    }
+
+    // MARK: Terminales (Warp)
+
+    /// «Fingest» + «front servidor» → «jarvis_fingest_front_servidor» (solo letras, números y guion bajo).
+    static func tabConfigName(project: String, terminal: Terminal) -> String {
+        func slug(_ s: String) -> String {
+            let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "es")).lowercased()
+            let mapped = folded.map { $0.isASCII && ($0.isLetter || $0.isNumber) ? $0 : "_" }
+            return String(mapped).split(separator: "_").joined(separator: "_")
+        }
+        return "jarvis_\(slug(project))_\(slug(terminal.nombre))"
+    }
+
+    /// El archivo de Warp para una terminal (mismo formato que tus «Tab Configs»): carpeta + comandos de la lista cerrada.
+    static func tabConfigText(name: String, terminal: Terminal) -> String? {
+        guard ProjectBook.isValidTerminal(terminal) else { return nil }
+        let commands = terminal.comandos.map { "\"\($0)\"" }.joined(separator: ", ")
+        return """
+        name = "\(name)"
+
+        [[panes]]
+        id = "main"
+        type = "terminal"
+        directory = "\(terminal.carpeta)"
+        commands = [\(commands)]
+
+        """
+    }
+
+    /// Abre una pestaña de Warp por terminal. Devuelve cuántas va a abrir; la apertura va espaciada (0,9 s) en segundo plano.
+    static func openTerminals(of project: Proyecto) -> Int {
+        let usable: [(name: String, terminal: Terminal)] = project.terminales.compactMap { t in
+            guard case .folder = inspect(t.carpeta) else { return nil }   // la carpeta tiene que existir (y ser tuya)
+            return (tabConfigName(project: project.nombre, terminal: t), t)
+        }
+        guard !usable.isEmpty else { return 0 }
+        if simulated {
+            RoutineConfig.abiertoEnPruebas.append(contentsOf: usable.map { "terminal:\($0.terminal.nombre)" })
+            return usable.count
+        }
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: "/Applications/Warp.app"),
+              (try? fm.createDirectory(at: warpDir, withIntermediateDirectories: true)) != nil else { return 0 }
+        var ready: [String] = []
+        for item in usable {
+            guard let text = tabConfigText(name: item.name, terminal: item.terminal),
+                  (try? text.write(to: warpDir.appendingPathComponent("\(item.name).toml"), atomically: true, encoding: .utf8)) != nil
+            else { continue }
+            ready.append(item.name)
+        }
+        Task.detached {
+            for name in ready {
+                run("/usr/bin/open", ["warp://tab_config/\(name)"])
+                try? await Task.sleep(nanoseconds: 900_000_000)
+            }
+        }
+        return ready.count
+    }
+
+    // MARK: Archivos
+
+    /// Abre los archivos del proyecto con su aplicación de siempre (PDF → Vista Previa…). Devuelve cuántos abrió.
+    static func openFiles(_ paths: [String]) -> Int {
+        let usable = paths.filter { if case .file = inspect($0) { return true } else { return false } }
+        if simulated {
+            RoutineConfig.abiertoEnPruebas.append(contentsOf: usable.map { "archivo:\($0)" })
+            return usable.count
+        }
+        for p in usable { run("/usr/bin/open", [p]) }
+        return usable.count
+    }
+
+    // MARK: Servidor local
+
+    /// Espera a que el servidor de tu computador responda (cualquier respuesta cuenta). Hasta `seconds` segundos.
+    static func waitForServer(_ local: String, seconds: Int = 90) async -> Bool {
+        guard ProjectBook.isValidLocal(local), let url = URL(string: local) else { return false }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 2
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        for _ in 0..<seconds {
+            if let (_, response) = try? await URLSession.shared.data(for: request), response is HTTPURLResponse { return true }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        return false
+    }
+
+    // MARK: Utilidad
+
+    @discardableResult
+    static func run(_ tool: String, _ args: [String]) -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = args
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        return (try? p.run()) != nil
+    }
+}

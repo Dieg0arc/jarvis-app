@@ -59,7 +59,8 @@ extension AppModel {
         }
 
         // QUÉ hacer con la frase lo deciden reglas en código (Router), no el modelo: una tarea solo se crea si lo pides.
-        let route = Router.decide(q, hasRecentContext: focus != nil, projects: ProjectsFile.load() ?? ProjectBook())
+        let route = Router.decide(q, hasRecentContext: focus != nil, projects: ProjectsFile.load() ?? ProjectBook(),
+                                  inspect: ProjectLauncher.inspect)
         func say(_ text: String) { chat.append(ChatMessage(role: .assistant, text: text)) }
 
         // Controlar a Jarvis: no queda escrito en el chat.
@@ -80,7 +81,7 @@ extension AppModel {
         // Si acabo de preguntar «¿Guardo el proyecto…?», tu «sí» o «no» es la respuesta. Otra cosa: se olvida la propuesta.
         if let draft = pendingProject {
             pendingProject = nil
-            switch MorningRoutine.yesNo(q) {
+            switch yesNoAnswer(q) {
             case .yes?:
                 say(saveProject(draft))
                 return
@@ -91,6 +92,9 @@ extension AppModel {
                 break
             }
         }
+
+        // Después de abrir un proyecto: «¿quiere su playlist?» y luego «¿novedades de IA?».
+        if handleProjectFollowUp(q, byVoice: byVoice, say: say) { return }
 
         // Si acabo de preguntar «¿de IA o del gym?», lo que contestes se toma como la respuesta.
         if awaitingNewsKind {

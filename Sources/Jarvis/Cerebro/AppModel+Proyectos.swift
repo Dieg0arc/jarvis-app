@@ -1,9 +1,10 @@
 import Foundation
 import JarvisCore
 
-/// Proyectos que Jarvis aprende hablando: «tengo un proyecto que se llama Fingest, estos son los links…» →
-/// «¿lo guardo?» → «sí». Después «voy a trabajar en Fingest» abre sus enlaces en tu navegador.
-/// Solo se abren enlaces https que TÚ le diste; lo que digas en voz alta nunca se convierte en un comando.
+/// Proyectos que Jarvis aprende hablando: «tengo un proyecto que se llama Fingest, mi front está en /Users/…, mi back en
+/// /Users/…, el local es http://localhost:5173» → «¿lo guardo?» → «sí». Después «voy a trabajar en Fingest» abre sus
+/// enlaces, una pestaña de Warp por terminal (Claude Code en el front, los servidores), sus archivos y, cuando el servidor
+/// responde, la dirección local. Nada de lo que digas se convierte en un comando: ver `ProjectLauncher`.
 extension AppModel {
     private static let unreadable =
         "No puedo leer proyectos.json, señor, y no quiero sobrescribirlo. Revíselo en openjarvis-local y vuelva a intentarlo."
@@ -11,14 +12,13 @@ extension AppModel {
     /// Entendió que le enseñas un proyecto: pregunta antes de guardar (la respuesta «sí/no» la toma `sendMessage`).
     func askToSaveProject(_ draft: ProjectDraft) -> String {
         guard let book = ProjectsFile.load() else { return Self.unreadable }
-        if book.newLinks(in: draft).isEmpty {
-            return ProjectBook.isValidName(draft.name) ? ProjectTalk.nothingNew(draft.name) : "No entendí el nombre del proyecto, señor."
-        }
+        guard ProjectBook.isValidName(draft.name) else { return "No entendí el nombre del proyecto, señor." }
+        if book.additions(for: draft).isEmpty { return ProjectTalk.nothingNew(draft) }
         pendingProject = draft
         return ProjectTalk.confirmQuestion(draft, book: book)
     }
 
-    /// Dijiste «sí»: se guarda (o se suman enlaces nuevos). Nunca borra ni reemplaza lo que ya había.
+    /// Dijiste «sí»: se guarda (o se suma lo nuevo). Nunca borra ni reemplaza lo que ya había.
     func saveProject(_ draft: ProjectDraft) -> String {
         guard var book = ProjectsFile.load() else { return Self.unreadable }
         let result = book.learn(draft)
@@ -31,12 +31,74 @@ extension AppModel {
         return ProjectTalk.saved(draft, result: result)
     }
 
-    /// «Voy a trabajar en Fingest»: abre sus enlaces.
+    /// «Voy a trabajar en Fingest»: abre todo lo del proyecto y cuenta qué abrió.
     func openProject(_ project: Proyecto) -> String {
-        let opened = RoutineConfig.load().openLinks(project.enlaces)
-        if opened < project.enlaces.count {
-            voice.flash("No pude abrir todos los enlaces de «\(project.nombre)». Revise el navegador en routine.json.")
+        let config = RoutineConfig.load()
+        let links = config.openLinks(project.enlaces)
+        let terminals = ProjectLauncher.openTerminals(of: project)
+        let files = ProjectLauncher.openFiles(project.archivos)
+        if terminals < project.terminales.count || files < project.archivos.count || links < project.enlaces.count {
+            voice.flash("No pude abrir todo lo de «\(project.nombre)»: revise que las carpetas existan y que Warp esté instalado.")
         }
-        return ProjectTalk.opened(project, count: opened)
+
+        var waiting: String?
+        if let local = project.local, ProjectBook.isValidLocal(local) {
+            // Si hay un servidor que arrancar, se espera a que responda para abrir la página; si no, se abre ya.
+            let startsServer = terminals > 0 && project.terminales.contains { $0.comandos.contains { $0 != "claude" } }
+            if startsServer && !ProjectLauncher.simulated {
+                waiting = local
+                Task { @MainActor [weak self] in
+                    let up = await ProjectLauncher.waitForServer(local)
+                    if up { _ = config.openLocal(local) }
+                    self?.chat.append(ChatMessage(role: .assistant, text: ProjectTalk.serverReady(local, ok: up)))
+                }
+            } else {
+                _ = config.openLocal(local)
+            }
+        }
+        var reply = ProjectTalk.opened(project, links: links, terminals: terminals, files: files, waitingLocal: waiting)
+
+        // Como un mayordomo: ya abrió lo del trabajo, ahora ofrece la playlist y luego las novedades de IA.
+        // En clase NO pregunta (la clase se avisa por chat y no se ofrece música).
+        let inClass = liveLife?.currentClass(now: Clock.now) != nil
+        if links + terminals + files > 0, !inClass {
+            projectFollowUp = .playlist
+            reply += " " + ProjectTalk.askPlaylist
+        } else {
+            projectFollowUp = nil
+        }
+        return reply
+    }
+
+    /// «Sí», «no», «sí, ponla», «no gracias»: una respuesta es corta. Así una orden nueva («vamos a trabajar en Fingest»)
+    /// no se confunde con un «sí» solo porque trae la palabra «vamos».
+    func yesNoAnswer(_ q: String) -> MorningRoutine.YesNo? {
+        q.split(whereSeparator: { $0.isWhitespace }).count <= 4 ? MorningRoutine.yesNo(q) : nil
+    }
+
+    /// Respuesta a «¿quiere su playlist?» / «¿novedades de IA?» después de abrir un proyecto. `true` si la tomó.
+    func handleProjectFollowUp(_ q: String, byVoice: Bool, say: (String) -> Void) -> Bool {
+        guard let step = projectFollowUp else { return false }
+        projectFollowUp = nil
+        switch (step, yesNoAnswer(q)) {
+        case (.playlist, .yes?):
+            let ok = RoutineConfig.load().open(.playlist)
+            projectFollowUp = .news
+            say((ok ? ProjectTalk.playlistOn : ProjectTalk.playlistFailed) + " " + ProjectTalk.askNews)
+        case (.playlist, .no?):
+            projectFollowUp = .news
+            say("Entendido, señor. " + ProjectTalk.askNews)
+        case (.news, .yes?):
+            if byVoice { ackByVoice(command: false) }
+            Task { await deliverNews(.ai, byVoice: byVoice) }
+        case (.news, .no?):
+            say("Entendido, señor. A la orden.")
+        default:
+            return false          // otra cosa: sigue el camino normal (la propuesta se olvida)
+        }
+        return true
     }
 }
+
+/// En qué paso va Jarvis después de abrir un proyecto.
+enum ProjectFollowUp { case playlist, news }

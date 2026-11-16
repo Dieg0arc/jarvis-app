@@ -5,7 +5,13 @@ import JarvisCore
 /// A diferencia de `vida.json` (que Jarvis solo lee), este archivo SÍ lo escribe Jarvis, pero únicamente cuando
 /// le enseñas un proyecto y contestas «sí» a «¿lo guardo?». Nunca borra nada: solo crea proyectos o suma enlaces.
 enum ProjectsFile {
-    static var file: URL { Config.projectDir.appendingPathComponent("proyectos.json") }
+    /// Solo para pruebas: `JARVIS_PROYECTOS_DIR` manda el archivo a otra carpeta, para no tocar tus proyectos de verdad.
+    static var file: URL {
+        if let dir = ProcessInfo.processInfo.environment["JARVIS_PROYECTOS_DIR"], !dir.isEmpty {
+            return URL(fileURLWithPath: dir).appendingPathComponent("proyectos.json")
+        }
+        return Config.projectDir.appendingPathComponent("proyectos.json")
+    }
 
     /// Si el archivo no existe: libro vacío. Si existe pero no se puede leer (lo editaste a mano y quedó mal):
     /// `nil`, y entonces NO se sobrescribe, para no perder lo que hay.

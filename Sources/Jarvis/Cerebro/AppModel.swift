@@ -30,6 +30,8 @@ final class AppModel: ObservableObject {
     var awaitingNewsKind = false
     /// Jarvis entendió que le enseñas un proyecto y preguntó «¿lo guardo?»: espera tu «sí» o «no» (ver AppModel+Proyectos.swift).
     var pendingProject: ProjectDraft?
+    /// Después de abrir un proyecto Jarvis pregunta «¿su playlist?» y luego «¿novedades de IA?»; aquí va en cuál paso está.
+    var projectFollowUp: ProjectFollowUp?
     /// La rutina hablada (tu día, «¿con qué comenzamos?», novedades) ya se hizo desde que abriste la app.
     var spokenDayDone = false
     /// Tu libreta personal: cobros, clases, gimnasio (ver AppModel+Vida.swift). Nil si no hay vida.json.

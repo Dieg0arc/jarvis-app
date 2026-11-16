@@ -4,6 +4,7 @@ import Foundation
 
 public func greetingText(_ d: Date) -> String {
     let h = Calendar.current.component(.hour, from: d)
+    if h < 5 { return "Buenas noches" }       // de madrugada (0:00–4:59) todavía es de noche
     if h < 12 { return "Buenos días" }
     if h < 19 { return "Buenas tardes" }
     return "Buenas noches"

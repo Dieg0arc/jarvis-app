@@ -14,7 +14,7 @@ App nativa de Mac (SwiftUI, SwiftPM) que es su asistente personal **Jarvis**: ta
 - Datos y voz viven en **otro repo**: `~/Projects/openjarvis-local` (`vida.json`, `routine.json`, `data/`, `vault/`, `voice/` están **fuera de git** y son privados; no los imprimas ni los subas).
 
 ## Comandos
-- Pruebas: `./tools/test.sh` (151 deben pasar).
+- Pruebas: `./tools/test.sh` (182 deben pasar).
 - Conversación real de punta a punta (sin abrir nada): `JARVIS_SELFTEST=conversacion JARVIS_SIN_ABRIR=1 .build/debug/Jarvis` (con `JARVIS_FAKE_NOW="17:45"` simula la hora).
 - Instalar: `./install.sh` (**cierra y reabre el Jarvis de Diego**; firma con el certificado local «Jarvis Local» para que macOS no repita permisos; si falta: `./tools/crear-firma.sh`).
 
@@ -26,6 +26,7 @@ App nativa de Mac (SwiftUI, SwiftPM) que es su asistente personal **Jarvis**: ta
 - Datos personales: privados. Lo único que sale a internet es la voz de Álvaro (edge-tts, autorizado por Diego) y la lectura de páginas públicas de noticias (sin datos suyos).
 - **Commit solo cuando Diego lo pida** («guarda todo»). Mensajes en español, con el `Co-Authored-By` que indique el sistema.
 - Un hook (GateGuard) pide exponer hechos (quién lo llama, si ya existe algo igual, datos, instrucción textual de Diego) antes de crear o editar archivos y antes de comandos destructivos (`rm -rf` está vigilado; evítalo).
+- **Proyectos** (`proyectos.json`, privado, permiso 600, NO va a git): Jarvis lo ESCRIBE, pero solo cuando Diego enseña un proyecto y contesta «sí». Solo crea o suma, nunca borra. Abre terminales de Warp con comandos de la lista cerrada `ProjectBook.allowedCommands`; lo dicho en voz o chat nunca se ejecuta como comando. Detalle en ESTADO.md → «Gestor de proyectos». Prueba de punta a punta: `JARVIS_SELFTEST=proyectos JARVIS_SIN_ABRIR=1 JARVIS_PROYECTOS_DIR=<carpeta vacía>`.
 - Ultron (`~/jarvis`) no se enciende solo. **No correr Ultron y Jarvis a la vez** (pelean por el micrófono).
 
 ## Qué sigue (detalle en ESTADO.md → «Pendiente»)

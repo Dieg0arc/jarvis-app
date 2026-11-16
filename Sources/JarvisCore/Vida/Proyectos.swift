@@ -2,21 +2,83 @@ import Foundation
 
 // MARK: - Proyectos que Jarvis aprende hablando
 //
-// «Tengo un proyecto que se llama Fingest, estos son los links: https://…» → Jarvis lo guarda (si dices que sí) y
-// después «voy a trabajar en Fingest» abre esos enlaces. Aquí vive solo la lógica pura (sin archivos ni pantallas).
+// «Tengo un proyecto que se llama Fingest, mi front está en /Users/…/front, mi back en /Users/…/back, el local es
+// http://localhost:5173» → Jarvis lo entiende, te lo cuenta y lo guarda si dices que sí. Después «voy a trabajar en
+// Fingest» abre: los enlaces (navegador), una pestaña de Warp por terminal (con `claude` o `npm run dev`), los archivos
+// (PDF…) y, cuando el servidor responde, la dirección local. Aquí vive solo la lógica pura (sin abrir nada de verdad).
 //
 // proyectos.json (en openjarvis-local, fuera de git, permiso 600):
-//   { "proyectos": [ { "nombre": "Fingest", "alias": [], "enlaces": ["https://github.com/…"] } ] }
+//   { "proyectos": [ { "nombre": "Fingest", "alias": [], "enlaces": ["https://…"],
+//       "terminales": [ { "nombre": "front", "carpeta": "/Users/…/front", "comandos": ["claude"] } ],
+//       "archivos": ["/Users/…/guia.pdf"], "local": "http://localhost:5173/" } ] }
+// Los campos nuevos son opcionales: un proyecto guardado solo con enlaces sigue funcionando.
+
+/// Una pestaña de terminal: una carpeta y los comandos que corren ahí (solo los de la lista cerrada).
+public struct Terminal: Codable, Equatable, Sendable {
+    public var nombre: String
+    public var carpeta: String
+    public var comandos: [String]
+
+    public init(nombre: String, carpeta: String, comandos: [String] = []) {
+        self.nombre = nombre
+        self.carpeta = carpeta
+        self.comandos = comandos
+    }
+}
 
 public struct Proyecto: Codable, Equatable, Sendable {
     public var nombre: String
     public var alias: [String]
     public var enlaces: [String]
+    public var terminales: [Terminal]
+    public var archivos: [String]
+    public var local: String?
 
-    public init(nombre: String, alias: [String] = [], enlaces: [String] = []) {
+    public init(nombre: String, alias: [String] = [], enlaces: [String] = [], terminales: [Terminal] = [],
+                archivos: [String] = [], local: String? = nil) {
         self.nombre = nombre
         self.alias = alias
         self.enlaces = enlaces
+        self.terminales = terminales
+        self.archivos = archivos
+        self.local = local
+    }
+
+    enum CodingKeys: String, CodingKey { case nombre, alias, enlaces, terminales, archivos, local }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        nombre = try c.decode(String.self, forKey: .nombre)
+        alias = try c.decodeIfPresent([String].self, forKey: .alias) ?? []
+        enlaces = try c.decodeIfPresent([String].self, forKey: .enlaces) ?? []
+        terminales = try c.decodeIfPresent([Terminal].self, forKey: .terminales) ?? []
+        archivos = try c.decodeIfPresent([String].self, forKey: .archivos) ?? []
+        local = try c.decodeIfPresent(String.self, forKey: .local)
+    }
+
+    /// ¿Tiene algo que abrir?
+    public var isEmpty: Bool { enlaces.isEmpty && terminales.isEmpty && archivos.isEmpty && local == nil }
+}
+
+/// Qué hay en una ruta del computador (lo averigua la app; el Core solo lo pregunta, así se puede probar sin disco).
+public enum PathKind: Equatable, Sendable {
+    /// Una carpeta; `hasDevScript` si tiene `package.json` con el script «dev».
+    case folder(hasDevScript: Bool)
+    /// Un archivo que Jarvis puede abrir con su app (PDF, documento…).
+    case file
+    /// No existe, está fuera de tu carpeta personal o no es algo que se deba abrir.
+    case missing
+}
+
+public typealias PathInspector = @Sendable (String) -> PathKind
+
+/// Una ruta que dijiste, con la palabra que la acompañaba («mi front: /Users/…» → label «front»).
+public struct PathRef: Equatable, Sendable {
+    public var label: String
+    public var path: String
+    public init(label: String, path: String) {
+        self.label = label
+        self.path = path
     }
 }
 
@@ -24,9 +86,20 @@ public struct Proyecto: Codable, Equatable, Sendable {
 public struct ProjectDraft: Equatable, Sendable {
     public var name: String
     public var urls: [String]
-    public init(name: String, urls: [String]) {
+    public var terminales: [Terminal]
+    public var archivos: [String]
+    public var local: String?
+    /// Rutas que dijiste pero no encontró: no se guardan y se te avisa.
+    public var notFound: [String]
+
+    public init(name: String, urls: [String] = [], terminales: [Terminal] = [], archivos: [String] = [],
+                local: String? = nil, notFound: [String] = []) {
         self.name = name
         self.urls = urls
+        self.terminales = terminales
+        self.archivos = archivos
+        self.local = local
+        self.notFound = notFound
     }
 }
 
@@ -37,12 +110,27 @@ public struct ProjectBook: Codable, Equatable, Sendable {
 
     public static let maxProjects = 50
     public static let maxLinks = 12
+    public static let maxTerminals = 8
+    public static let maxFiles = 8
+
+    /// Lista CERRADA de comandos que una terminal de un proyecto puede correr. Nada de lo que se diga se ejecuta.
+    public static let allowedCommands: [String] = ["claude", "npm run dev", "npm start", "pnpm dev", "yarn dev", "bun dev"]
 
     public enum Learned: Equatable, Sendable {
         case created
         case updated(added: Int)
         case unchanged
         case full
+    }
+
+    /// Lo que un borrador traería de NUEVO (sin repetir lo que ya está guardado).
+    public struct Additions: Equatable, Sendable {
+        public var links: [String]
+        public var terminales: [Terminal]
+        public var archivos: [String]
+        public var local: String?
+        public var count: Int { links.count + terminales.count + archivos.count + (local == nil ? 0 : 1) }
+        public var isEmpty: Bool { count == 0 }
     }
 
     // MARK: Leer y escribir
@@ -55,7 +143,7 @@ public struct ProjectBook: Codable, Equatable, Sendable {
         return try? enc.encode(self)
     }
 
-    // MARK: Validación (nada de lo que se diga decide otra cosa que un enlace https o un nombre sencillo)
+    // MARK: Validación (nada de lo que se diga decide otra cosa que un enlace https, una ruta sencilla o un comando de la lista)
 
     public static func isValidURL(_ s: String) -> Bool {
         guard s.count <= 500, !s.contains(where: { $0.isWhitespace }),
@@ -64,10 +152,30 @@ public struct ProjectBook: Codable, Equatable, Sendable {
         return true
     }
 
+    /// La dirección del servidor de tu computador («http://localhost:5173/»): solo localhost o 127.0.0.1.
+    public static func isValidLocal(_ s: String) -> Bool {
+        guard s.count <= 200, !s.contains(where: { $0.isWhitespace }),
+              let u = URL(string: s), let scheme = u.scheme, ["http", "https"].contains(scheme),
+              u.user == nil, u.password == nil, let host = u.host, host == "localhost" || host == "127.0.0.1" else { return false }
+        if let port = u.port { return (1...65535).contains(port) }
+        return true
+    }
+
+    /// Una ruta absoluta sencilla: sin «..», comillas, barras invertidas ni caracteres de control.
+    public static func isValidPath(_ s: String) -> Bool {
+        guard s.hasPrefix("/"), (2...400).contains(s.count), !s.contains("..") else { return false }
+        return !s.unicodeScalars.contains { $0.value < 32 || $0.value == 127 || $0 == "\"" || $0 == "\\" }
+    }
+
     public static func isValidName(_ s: String) -> Bool {
         let t = s.trimmingCharacters(in: .whitespaces)
         guard (2...40).contains(t.count) else { return false }
         return t.range(of: #"^[\p{L}\p{N}][\p{L}\p{N} ._-]*$"#, options: .regularExpression) != nil
+    }
+
+    public static func isValidTerminal(_ t: Terminal) -> Bool {
+        isValidName(t.nombre) && isValidPath(t.carpeta) && t.comandos.count <= 3
+            && t.comandos.allSatisfy { allowedCommands.contains($0) }
     }
 
     // MARK: Encontrar un proyecto en lo que dices
@@ -119,33 +227,61 @@ public struct ProjectBook: Codable, Equatable, Sendable {
 
     // MARK: Aprender
 
-    /// Los enlaces de este borrador que todavía no están guardados (sin repetir).
-    public func newLinks(in draft: ProjectDraft) -> [String] {
-        let have = exact(draft.name).map { Set(proyectos[$0].enlaces) } ?? []
-        var seen = Set<String>()
-        return draft.urls.filter { Self.isValidURL($0) && !have.contains($0) && seen.insert($0).inserted }
+    private static func sameTerminal(_ a: Terminal, _ b: Terminal) -> Bool { a.carpeta == b.carpeta && a.comandos == b.comandos }
+
+    /// Lo que este borrador traería de nuevo para su proyecto (sin repetir ni guardar nada inválido).
+    public func additions(for draft: ProjectDraft) -> Additions {
+        let existing = exact(draft.name).map { proyectos[$0] }
+        let haveLinks = Set(existing?.enlaces ?? [])
+        var seenLinks = Set<String>()
+        let links = draft.urls.filter { Self.isValidURL($0) && !haveLinks.contains($0) && seenLinks.insert($0).inserted }
+
+        var terminales: [Terminal] = []
+        for t in draft.terminales where Self.isValidTerminal(t) {
+            let dup = (existing?.terminales ?? []).contains { Self.sameTerminal($0, t) } || terminales.contains { Self.sameTerminal($0, t) }
+            if !dup { terminales.append(t) }
+        }
+
+        let haveFiles = Set(existing?.archivos ?? [])
+        var seenFiles = Set<String>()
+        let archivos = draft.archivos.filter { Self.isValidPath($0) && !haveFiles.contains($0) && seenFiles.insert($0).inserted }
+
+        var local: String?
+        if let l = draft.local, Self.isValidLocal(l), l != existing?.local { local = l }
+        return Additions(links: links, terminales: terminales, archivos: archivos, local: local)
     }
 
-    /// Guarda el borrador: crea el proyecto o le suma enlaces nuevos (sin repetir ni pasar del máximo).
+    /// Guarda el borrador: crea el proyecto o le suma lo nuevo (sin repetir ni pasar de los máximos). Nunca borra.
     public mutating func learn(_ draft: ProjectDraft) -> Learned {
         let name = draft.name.trimmingCharacters(in: .whitespaces)
         guard Self.isValidName(name) else { return .unchanged }
-        let fresh = newLinks(in: ProjectDraft(name: name, urls: draft.urls))
-        guard !fresh.isEmpty else { return .unchanged }
+        var d = draft
+        d.name = name
+        let add = additions(for: d)
+        guard !add.isEmpty else { return .unchanged }
 
         if let i = exact(name) {
-            let room = max(0, Self.maxLinks - proyectos[i].enlaces.count)
-            let add = Array(fresh.prefix(room))
-            guard !add.isEmpty else { return .full }
-            proyectos[i].enlaces += add
-            return .updated(added: add.count)
+            var p = proyectos[i]
+            let l = Array(add.links.prefix(max(0, Self.maxLinks - p.enlaces.count)))
+            let t = Array(add.terminales.prefix(max(0, Self.maxTerminals - p.terminales.count)))
+            let f = Array(add.archivos.prefix(max(0, Self.maxFiles - p.archivos.count)))
+            let added = l.count + t.count + f.count + (add.local == nil ? 0 : 1)
+            guard added > 0 else { return .full }
+            p.enlaces += l
+            p.terminales += t
+            p.archivos += f
+            if let loc = add.local { p.local = loc }
+            proyectos[i] = p
+            return .updated(added: added)
         }
         guard proyectos.count < Self.maxProjects else { return .full }
         // «Investigación disciplinar» también se llama «investigación» (la primera palabra, si es larga).
         var alias: [String] = []
         let parts = name.split(separator: " ").map(String.init)
         if parts.count >= 2, Self.key(parts[0]).count >= 5 { alias.append(parts[0]) }
-        proyectos.append(Proyecto(nombre: name, alias: alias, enlaces: Array(fresh.prefix(Self.maxLinks))))
+        proyectos.append(Proyecto(nombre: name, alias: alias, enlaces: Array(add.links.prefix(Self.maxLinks)),
+                                  terminales: Array(add.terminales.prefix(Self.maxTerminals)),
+                                  archivos: Array(add.archivos.prefix(Self.maxFiles)), local: add.local))
         return .created
     }
 }
@@ -153,7 +289,7 @@ public struct ProjectBook: Codable, Equatable, Sendable {
 // MARK: - Entender la frase
 
 public enum ProjectTalk {
-    // MARK: Enlaces
+    // MARK: Enlaces, direcciones locales y rutas
 
     /// Los enlaces https que aparecen en el texto (sin signos pegados al final, sin repetir).
     public static func urls(in text: String) -> [String] {
@@ -168,6 +304,45 @@ public enum ProjectTalk {
         return out
     }
 
+    /// La dirección local del servidor que dijiste («http://localhost:5173/»), si la hay.
+    public static func localURL(in text: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: #"https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?(?:/[^\s<>"'\)\]]*)?"#),
+              let m = re.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) else { return nil }
+        var u = (text as NSString).substring(with: m.range)
+        while let last = u.last, ".,;:!?»”".contains(last) { u.removeLast() }
+        return ProjectBook.isValidLocal(u) ? u : nil
+    }
+
+    private static let pathPattern = #"(?<![\w/.:])(?:/Users/[^/\s]+|~)/[^\n]*"#
+
+    /// Las rutas del computador que dijiste: una por línea, hasta el final de la línea (así valen los espacios del nombre).
+    /// La palabra que la precede («mi front: /Users/…») da la etiqueta: front, back o el nombre de la carpeta.
+    public static func pathRefs(in text: String) -> [PathRef] {
+        var out: [PathRef] = []
+        for line in text.components(separatedBy: .newlines) {
+            guard let r = line.range(of: pathPattern, options: .regularExpression) else { continue }
+            var path = String(line[r]).trimmingCharacters(in: .whitespaces)
+            while let last = path.last, ",;".contains(last) { path.removeLast() }
+            guard ProjectBook.isValidPath(path), !out.contains(where: { $0.path == path }) else { continue }
+            let before = ProjectBook.words(String(line[..<r.lowerBound]))
+            let base = path.split(separator: "/").last.map(String.init) ?? "carpeta"
+            let label: String
+            if before.contains(where: { $0.hasPrefix("front") }) { label = "front" }
+            else if before.contains(where: { $0.hasPrefix("back") }) { label = "back" }
+            else if ProjectBook.key(base).hasPrefix("front") { label = "front" }
+            else { label = String(base.filter { $0.isLetter || $0.isNumber || " ._-".contains($0) }.prefix(30)) }
+            out.append(PathRef(label: label.isEmpty ? "carpeta" : label, path: path))
+        }
+        return out
+    }
+
+    /// Lo que dijiste con la voz, SIN enlaces ni rutas (lo que va dentro de «…/fingest-front» no cuenta como nombrar el proyecto).
+    static func spokenPart(_ text: String) -> String {
+        var s = text.replacingOccurrences(of: #"https?://\S+"#, with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: pathPattern, with: " ", options: .regularExpression)
+        return s
+    }
+
     // MARK: Enseñar un proyecto
 
     private static let nameKeywords: Set<String> = ["proyecto", "proyectos", "materia", "asignatura"]
@@ -179,10 +354,12 @@ public enum ProjectTalk {
         "abre", "abrir", "abreme", "tiene", "tienen", "estos", "estas", "esos", "esas", "son", "quiero", "cuando",
         "siempre", "con", "los", "las", "donde", "para", "en", "aqui", "aca", "ahi", "te", "y", "es", "que", "mi",
         "nuevo", "nueva", "link", "links", "enlace", "enlaces", "documento", "documentos", "ese", "esa", "este", "esta",
+        "archivo", "archivos", "carpeta", "carpetas", "todo", "toda", "esto", "eso", "lo",
     ]
     private static let teachCues: Set<String> = [
         "link", "links", "enlace", "enlaces", "documento", "documentos", "agrega", "agregale", "guarda", "guardalo",
-        "anade", "anadele", "suma", "sumale",
+        "anade", "anadele", "suma", "sumale", "carpeta", "carpetas", "archivo", "archivos", "front", "back", "pdf",
+        "local", "localhost", "ruta", "rutas", "terminal", "terminales",
     ]
 
     private static func punctuationTrimmed(_ s: String) -> String {
@@ -205,6 +382,12 @@ public enum ProjectTalk {
         return ProjectBook.isValidName(joined) ? joined : nil
     }
 
+    /// «fingest» → «Fingest» (si lo escribiste todo en minúscula); lo que ya tiene mayúsculas se deja igual.
+    static func titled(_ s: String) -> String {
+        guard s == s.lowercased(), let first = s.first else { return s }
+        return first.uppercased() + s.dropFirst()
+    }
+
     /// El nombre que dijiste después de «proyecto» o «materia»: «un proyecto que se llama Fingest.» → «Fingest».
     public static func declaredName(_ text: String) -> String? {
         let tokens = text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
@@ -217,18 +400,48 @@ public enum ProjectTalk {
         return takeName(tokens, from: j)
     }
 
-    /// ¿Me estás enseñando un proyecto? Hace falta un enlace y: o decir «proyecto/materia X», o nombrar uno que ya conozco
-    /// junto a «link», «documento», «agrega»… (así «anota revisar este link» no se confunde con enseñar).
-    public static func teach(_ text: String, book: ProjectBook) -> ProjectDraft? {
+    /// Las terminales que salen de una carpeta: en el «front» se abre Claude Code y, si tiene script «dev», su servidor;
+    /// en las demás carpetas, solo el servidor (o la carpeta sola si no tiene).
+    static func terminals(label: String, path: String, hasDev: Bool) -> [Terminal] {
+        let isFront = label.lowercased().hasPrefix("front")
+        var out: [Terminal] = []
+        if isFront { out.append(Terminal(nombre: label, carpeta: path, comandos: ["claude"])) }
+        if hasDev { out.append(Terminal(nombre: "\(label) servidor", carpeta: path, comandos: ["npm run dev"])) }
+        else if !isFront { out.append(Terminal(nombre: label, carpeta: path)) }
+        return out
+    }
+
+    /// ¿Me estás enseñando un proyecto? Hace falta algo que guardar (un enlace https, una carpeta o archivo, o una dirección
+    /// local) y: o decir «proyecto/materia X», o nombrar uno que ya conozco junto a «link», «carpeta», «archivo»…
+    /// (así «anota revisar este link» no se confunde con enseñar). `inspect` dice qué hay en cada ruta.
+    public static func teach(_ text: String, book: ProjectBook, inspect: PathInspector = { _ in .missing }) -> ProjectDraft? {
         let links = urls(in: text)
-        guard !links.isEmpty else { return nil }
-        // Lo que va DENTRO de un enlace («…/fingest-front») no cuenta como nombrar el proyecto.
-        let spoken = text.replacingOccurrences(of: #"https?://\S+"#, with: " ", options: .regularExpression)
+        let local = localURL(in: text)
+        let refs = pathRefs(in: text)
+        guard !links.isEmpty || local != nil || !refs.isEmpty else { return nil }
+
+        // Lo que va DENTRO de un enlace o una ruta («…/fingest-front») no cuenta como nombrar el proyecto.
+        let spoken = spokenPart(text)
+        let name: String
         if let known = book.find(in: spoken), ProjectBook.words(spoken).contains(where: teachCues.contains) {
-            return ProjectDraft(name: known.nombre, urls: links)
+            name = known.nombre
+        } else if let declared = declaredName(spoken) {
+            name = titled(declared)
+        } else {
+            return nil
         }
-        if let name = declaredName(text) { return ProjectDraft(name: name, urls: links) }
-        return nil
+
+        var terminales: [Terminal] = []
+        var archivos: [String] = []
+        var notFound: [String] = []
+        for ref in refs {
+            switch inspect(ref.path) {
+            case .folder(let hasDev): terminales += terminals(label: ref.label, path: ref.path, hasDev: hasDev)
+            case .file: archivos.append(ref.path)
+            case .missing: notFound.append(ref.path)
+            }
+        }
+        return ProjectDraft(name: name, urls: links, terminales: terminales, archivos: archivos, local: local, notFound: notFound)
     }
 
     // MARK: Trabajar en un proyecto
@@ -239,7 +452,7 @@ public enum ProjectTalk {
         " lanza ", " estudiar ", " hacer ", " haciendo ", " avanzar ", " avanzando ", " seguir con ", " continuar ",
     ]
 
-    /// ¿Dices que vas a trabajar o abrir algo? (junto a un proyecto que conozco, abre sus enlaces).
+    /// ¿Dices que vas a trabajar o abrir algo? (junto a un proyecto que conozco, abre todo lo suyo).
     public static func wantsToWork(_ text: String) -> Bool {
         let t = " " + ProjectBook.words(text).joined(separator: " ") + " "
         return workCues.contains(where: { t.contains($0) })
@@ -263,7 +476,7 @@ public enum ProjectTalk {
             for at in 0...(folded.count - parts.count - 1) where Array(folded[at..<(at + parts.count)]) == parts {
                 let j = at + parts.count
                 guard !notAProject.contains(folded[j]) else { return nil }
-                return takeName(tokens, from: j)
+                return takeName(tokens, from: j).map(titled)
             }
         }
         return nil
@@ -271,34 +484,81 @@ public enum ProjectTalk {
 
     // MARK: Lo que Jarvis dice
 
-    static func links(_ n: Int) -> String { n == 1 ? "1 enlace" : "\(n) enlaces" }
+    static func plural(_ n: Int, _ one: String, _ many: String) -> String { n == 1 ? "1 \(one)" : "\(n) \(many)" }
+    static func links(_ n: Int) -> String { plural(n, "enlace", "enlaces") }
 
-    /// «¿Lo guardo?» con los datos reales que entendió.
-    public static func confirmQuestion(_ d: ProjectDraft, book: ProjectBook) -> String {
-        let fresh = book.newLinks(in: d).count
-        if book.exact(d.name) != nil {
-            return "Ya conozco «\(d.name)», señor. ¿Le agrego \(links(fresh)) nuevo\(fresh == 1 ? "" : "s")? Dígame sí o no."
+    /// «2 enlaces, 3 terminales (front, front servidor, back servidor), 1 archivo y la dirección localhost:5173».
+    static func summary(_ a: ProjectBook.Additions) -> String {
+        var parts: [String] = []
+        if !a.links.isEmpty { parts.append(links(a.links.count)) }
+        if !a.terminales.isEmpty {
+            parts.append("\(plural(a.terminales.count, "terminal", "terminales")) (\(a.terminales.map(\.nombre).joined(separator: ", ")))")
         }
-        return "Entendido, señor. ¿Guardo el proyecto «\(d.name)» con \(links(fresh))? Dígame sí o no."
+        if !a.archivos.isEmpty { parts.append(plural(a.archivos.count, "archivo", "archivos")) }
+        if let l = a.local { parts.append("la dirección \(display(l))") }
+        guard parts.count > 1 else { return parts.first ?? "nada" }
+        return parts.dropLast().joined(separator: ", ") + " y " + parts.last!
     }
 
-    public static func nothingNew(_ name: String) -> String { "Ya tengo esos enlaces en «\(name)», señor." }
+    /// «http://localhost:5173/» → «localhost:5173».
+    static func display(_ local: String) -> String {
+        guard let u = URL(string: local), let host = u.host else { return local }
+        return u.port.map { "\(host):\($0)" } ?? host
+    }
+
+    /// «¿Lo guardo?» con los datos reales que entendió y lo que no encontró.
+    public static func confirmQuestion(_ d: ProjectDraft, book: ProjectBook) -> String {
+        let add = book.additions(for: d)
+        let missing = d.notFound.isEmpty ? "" : " No encontré: \(d.notFound.joined(separator: "; "))."
+        if book.exact(d.name) != nil {
+            return "Ya conozco «\(d.name)», señor. ¿Le agrego \(summary(add))?\(missing) Dígame sí o no."
+        }
+        return "Entendido, señor. ¿Guardo el proyecto «\(d.name)» con \(summary(add))?\(missing) Dígame sí o no."
+    }
+
+    public static func nothingNew(_ d: ProjectDraft) -> String {
+        d.notFound.isEmpty ? "Ya tengo todo eso en «\(d.name)», señor."
+                           : "No pude usar nada de eso, señor. No encontré: \(d.notFound.joined(separator: "; "))."
+    }
 
     public static func saved(_ d: ProjectDraft, result: ProjectBook.Learned) -> String {
         switch result {
-        case .created: return "Guardado, señor. Cuando me diga «voy a trabajar en \(d.name)», abro sus enlaces."
-        case .updated(let n): return "Listo, señor. Le agregué \(links(n)) a «\(d.name)»."
-        case .unchanged: return nothingNew(d.name)
-        case .full: return "No puedo guardar más, señor: llegué al límite de proyectos o de enlaces."
+        case .created: return "Guardado, señor. Cuando me diga «voy a trabajar en \(d.name)», abro todo lo de ese proyecto."
+        case .updated(let n): return "Listo, señor. Le agregué \(plural(n, "cosa", "cosas")) a «\(d.name)»."
+        case .unchanged: return nothingNew(d)
+        case .full: return "No puedo guardar más, señor: llegué al límite de proyectos o de lo que cabe en uno."
         }
     }
 
-    public static func opened(_ p: Proyecto, count: Int) -> String {
-        count == 0 ? "«\(p.nombre)» todavía no tiene enlaces guardados, señor. Envíeme sus links y se los guardo."
-                   : "Enseguida, señor. Abro «\(p.nombre)»: \(links(count))."
+    /// Lo que dice al abrir un proyecto: cuánto abrió de cada cosa y si espera al servidor.
+    public static func opened(_ p: Proyecto, links: Int, terminals: Int, files: Int, waitingLocal: String?) -> String {
+        var parts: [String] = []
+        if links > 0 { parts.append(Self.links(links)) }
+        if terminals > 0 { parts.append(plural(terminals, "terminal", "terminales")) }
+        if files > 0 { parts.append(plural(files, "archivo", "archivos")) }
+        guard !parts.isEmpty else {
+            return p.isEmpty
+                ? "«\(p.nombre)» todavía no tiene nada guardado, señor. Envíeme sus links, carpetas o archivos y se los guardo."
+                : "No pude abrir nada de «\(p.nombre)», señor. Revise que las carpetas existan y que Warp y su navegador estén instalados."
+        }
+        let list = parts.count > 1 ? parts.dropLast().joined(separator: ", ") + " y " + parts.last! : parts[0]
+        let wait = waitingLocal.map { " En cuanto el servidor responda, abro \(display($0))." } ?? ""
+        return "Enseguida, señor. Abro «\(p.nombre)»: \(list).\(wait)"
+    }
+
+    // Lo que pregunta después de abrir el proyecto (como un mayordomo: primero la música, luego las novedades).
+    public static let askPlaylist = "¿Quiere que ponga su playlist?"
+    public static let askNews = "Mientras trabaja, ¿quiere que le cuente las novedades de IA?"
+    public static let playlistOn = "Enseguida, señor. Reproduciendo su playlist."
+    public static let playlistFailed = "No pude abrir su playlist, señor."
+
+    /// El servidor ya respondió (y se abrió su dirección) o no respondió a tiempo.
+    public static func serverReady(_ local: String, ok: Bool) -> String {
+        ok ? "Su servidor ya responde, señor. Abrí \(display(local))."
+           : "El servidor no respondió en 90 segundos, señor. Revise la terminal del proyecto."
     }
 
     public static func unknown(_ name: String) -> String {
-        "No conozco «\(name)», señor. Si es un proyecto, escríbame: «tengo un proyecto que se llama \(name)» y pegue sus links."
+        "No conozco «\(name)», señor. Si es un proyecto, escríbame: «tengo un proyecto que se llama \(name)» y pegue sus links, carpetas o archivos."
     }
 }

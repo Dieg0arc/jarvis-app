@@ -76,6 +76,21 @@ struct RoutineConfig {
         return valid.filter { openWeb($0) }.count
     }
 
+    /// Abre la dirección de TU computador (localhost o 127.0.0.1, p. ej. el servidor de un proyecto) en el navegador de routine.json.
+    func openLocal(_ url: String) -> Bool {
+        guard ProjectBook.isValidLocal(url) else { return false }
+        if ProcessInfo.processInfo.environment["JARVIS_SIN_ABRIR"] != nil {
+            Self.abiertoEnPruebas.append("local:\(url)")
+            return true
+        }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        if let b = browser, Self.isValidAppName(b) { p.arguments = ["-a", b, url] } else { p.arguments = [url] }
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        return (try? p.run()) != nil
+    }
+
     private func openWeb(_ url: String?) -> Bool {
         guard let url, Self.isValidWebURL(url) else { return false }
         let p = Process()
