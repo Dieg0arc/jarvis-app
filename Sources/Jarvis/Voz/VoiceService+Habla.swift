@@ -63,7 +63,7 @@ extension VoiceService {
                 guard token == self.speakToken else { return }
                 switch item {
                 case .phrase(let p):
-                    if let url = PhraseAudio.url(for: p) { await self.play(url, keepFile: true) }
+                    if let url = PhraseAudio.url(for: p) { self.engineLog.append("ultron:\(p.id)"); await self.play(url, keepFile: true) }
                     else if await !self.speakLocal(p.text, token: token) { return }
                 case .text(let t):
                     guard !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }

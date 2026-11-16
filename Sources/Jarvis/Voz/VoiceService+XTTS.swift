@@ -7,7 +7,7 @@ import JarvisCore
 extension VoiceService {
     // MARK: Voz de Jarvis (XTTS v2: timbre de la película hablando español, local)
 
-    static let xttsPort = 5005
+    nonisolated static let xttsPort = 5005
     static var xttsPython: URL { piperDir.appendingPathComponent("xtts/bin/python") }
     static var xttsScript: URL { piperDir.appendingPathComponent("xtts_server.py") }
     static var xttsAvailable: Bool {
@@ -70,9 +70,30 @@ extension VoiceService {
         return out
     }
 
-    /// Voz de Jarvis si ya cargó; si no, Piper.
+    /// Espera a que el servidor de voz esté listo (arrancándolo si no está encendido). Devuelve si lo está.
+    func waitForXTTS(seconds: Double) async -> Bool {
+        if xttsReady { return true }
+        if xttsProcess == nil || xttsProcess?.isRunning == false { startXTTS() }
+        let deadline = Date().addingTimeInterval(seconds)
+        var warned = false
+        while Date() < deadline, !xttsReady {
+            if !warned, Date().addingTimeInterval(seconds - 1.5) < deadline { warned = true; flash("Cargando mi voz, un momento…") }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+        }
+        return xttsReady
+    }
+
+    /// Siempre con LA MISMA voz. Si el servidor de voz está cargando o se reinició, se espera (hasta ~50 s) en vez de
+    /// cambiar a otra voz: antes, esos momentos los decía Piper (una voz mucho más aguda) y una misma respuesta
+    /// podía salir con dos voces. Piper queda solo para cuando XTTS no está instalado o no logra arrancar.
     func synthesize(_ text: String) async -> URL? {
-        if let u = await xttsSynthesize(text) { return u }
+        if Self.xttsAvailable {
+            for _ in 0..<2 {
+                if await waitForXTTS(seconds: 50), let u = await xttsSynthesize(text) { engineLog.append("xtts"); return u }
+            }
+        }
+        Perf.log("voz-piper-RESPALDO", Date(), "letras=\(text.count)")      // queda anotado: es una voz distinta
+        engineLog.append("piper")
         return await piperSynthesize(text)
     }
 

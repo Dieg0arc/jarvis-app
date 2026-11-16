@@ -8,6 +8,12 @@ import JarvisCore
 enum FrasesTest {
     static func run() async {
         let total = Phrases.all.count
+        print("origen de la voz de las frases: \(PhraseAudio.source.rawValue)")
+        if PhraseAudio.source == .clon {
+            let voice = VoiceService()
+            voice.startXTTS()
+            print(await voice.waitForXTTS(seconds: 120) ? "servidor de voz local listo" : "MAL: el servidor de voz local no arrancó")
+        }
         print("frases fijas: \(total) | con audio guardado: \(total - PhraseAudio.missing.count) | faltan: \(PhraseAudio.missing.count)")
         print("carpeta: \(PhraseAudio.dir.path)")
         if !PhraseAudio.missing.isEmpty {

@@ -65,22 +65,33 @@ Las pruebas de escritura crean una tarea «ZZ…» en la lista **`Jarvis-pruebas
 5. Aún grandes: `OrbView` (200), `AgendaPanel` (242), `ChatTest` (396), `JarvisClient` (192). Ninguno urgente.
 
 ## Voz de Ultron (rama `ultron-voz`, sin fusionar a `main` todavía)
-Se pidió la voz de Ultron («Álvaro», `es-ES-AlvaroNeural`) y su estilo. Decisión de diseño: **dos carriles**.
-- **Frases fijas** (saludos, «Dime, señor.», «Enseguida, señor.», las preguntas de la rutina…): voz de Ultron, generadas UNA vez
-  como audio en `~/Projects/openjarvis-local/voice/ultron/` y reproducidas sin internet y al instante. Solo esos 18 textos
-  fijos (sin datos personales) viajaron a Microsoft, una sola vez. Catálogo: `Sources/JarvisCore/Voz/Phrases.swift`.
-- **Todo lo personal** (resumen con tus tareas, respuestas del modelo): voz local de Jarvis (XTTS/Piper). Nunca sale del Mac.
-  Mandar también eso por Álvaro NO está activado: dejaría de ser privado y `edge-tts` es un servicio no oficial de Microsoft.
-- **Orbe con 4 estados:** reposo y escuchando (azul), pensando (ámbar, anillos rápidos), hablando (late con el volumen real de la voz
-  vía `VoiceMeter`), apagado. Se ven en `Pantallas/Orbe/OrbView.swift`.
-- **Respuesta instantánea:** al darle una orden por voz, contesta en el acto con una frase guardada mientras el modelo piensa.
+Se pidió la voz de Ultron («Álvaro») y su estilo. **Una sola voz en toda la app**, todo local y sin internet:
+- **Voz local = clon de Álvaro.** El servidor XTTS (`~/Projects/openjarvis-local/voice/xtts_server.py`) clona a Álvaro con las
+  muestras de `voice/ref-ultron/` (hechas con las 18 frases de Álvaro). Antes clonaba la voz de Fish, que **no se parecía en
+  nada** a Álvaro (parecido de voz medido con el codificador de XTTS: Fish 0,14; clon de Álvaro 0,56; techo entre dos frases
+  reales de Álvaro 0,69). Fish queda de respaldo si faltan las muestras de Álvaro.
+- **Frases fijas** (saludos, «Dime, señor.», «Enseguida, señor.», las preguntas de la rutina…): por defecto las dice ese mismo
+  clon, guardadas como audio en `voice/ultron-clon/` (suenan al instante; la frase corta empieza a los 0,24 s). Para usar en
+  cambio el audio REAL de Álvaro (edge-tts, necesita internet una vez; se nota algo distinto al clon): escribir `original` en
+  `voice/frases.txt` y correr `JARVIS_SELFTEST=frases`. Catálogo: `Sources/JarvisCore/Voz/Phrases.swift`.
+- **Por qué se oían «dos voces»** (15-nov-2026): (1) las frases fijas eran Álvaro real y el resto el clon de Fish (otra persona);
+  (2) mientras XTTS cargaba (~20 s tras abrir la app) o se reiniciaba, hablaba **Piper** (voz mucho más aguda), incluso a mitad
+  de una respuesta. Ahora la app ESPERA a XTTS (hasta 50 s, con aviso «Cargando mi voz…») y Piper queda solo como último
+  recurso, anotado como `voz-piper-RESPALDO` en `latency.log`.
+- **Orbe con 4 estados:** reposo y escuchando (azul), pensando (ámbar, anillos rápidos), hablando (late con el volumen real
+  de la voz vía `VoiceMeter`), apagado. `Pantallas/Orbe/OrbView.swift`.
+- **Respuesta instantánea:** al dar una orden por voz contesta en el acto con una frase guardada mientras el modelo piensa.
 - **Rutina de la mañana por voz** (`MorningRoutine`, lógica pura y probada): «Jarvis, ¿estás ahí?» → «¿Comenzamos?» → saludo +
   resumen real de tareas y agenda (`Briefing.spoken`) → «¿su playlist?» → «¿trabajo o páginas?». «No más por hoy» la corta en
   cualquier paso. Solo abre destinos de una lista cerrada (`RoutineLink`) cuyas direcciones están en
   `~/Projects/openjarvis-local/routine.json` (fuera de git). No escribe en tus tareas, por eso no pide clic.
-- Ultron (`~/jarvis`) NO está corriendo ni se enciende solo (revisado: sin agente de inicio). Queda intacto en su carpeta.
-  No correr los dos a la vez: se pelearían por el micrófono.
+- Ultron (`~/jarvis`) NO corre ni se enciende solo. No correr los dos a la vez: se pelearían por el micrófono.
 
-**Sin verificar (requiere oído y micrófono reales):** cómo suena, que reconozca «Jarvis, ¿estás ahí?» y las respuestas de la
-rutina, el permiso de Automatización de Spotify la primera vez, que Brave abra los enlaces, y la lista de Tareas dibujada.
+**Verificado con audio real (`JARVIS_SELFTEST=voz`, suena por los altavoces):** frases fijas, texto con datos y secuencia de la
+rutina salen todos del mismo motor, ninguno con Piper; el volumen real llega al orbe; la frase corta empieza a los 0,24 s.
+**Sin verificar (necesita a Diego):** (1) **permiso de dictado pendiente** para esta app (estado 0): hay que concederlo con la
+pantalla desbloqueada, `JARVIS_VOZ_PEDIR_PERMISO=1 JARVIS_SELFTEST=voz` abriendo la app con `open -n` (desde la terminal macOS
+cierra la app: la petición se le atribuye a la terminal); (2) que reconozca «Jarvis, ¿estás ahí?» con su micrófono y voz;
+(3) el permiso de Automatización de Spotify y que Brave abra los enlaces; (4) la lista de Tareas dibujada (el modo `ui` no pinta
+listas con scroll). Ojo: la app va firmada «ad-hoc», así que cada reinstalación puede volver a pedir los permisos.
 **Para probarla:** `git switch ultron-voz && ./build.sh && ./install.sh` (reemplaza la app instalada; cerrarla antes).
