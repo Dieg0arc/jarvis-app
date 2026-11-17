@@ -18,7 +18,7 @@ extension AppModel {
     }
 
     /// Le encarga algo a Claude (`reply` = es tu respuesta a lo que Claude contó) y devuelve lo que Jarvis dice ahora.
-    func tellClaude(_ named: Proyecto?, instruction: String, reply: Bool = false, approved: Bool = false, byVoice: Bool = false) -> String {
+    func tellClaude(_ named: Proyecto?, instruction: String, reply: Bool = false, byVoice: Bool = false) -> String {
         guard ProjectsFile.load() != nil else { return Self.unreadable }
         guard let project = claudeProject(named) else {
             return "¿En qué proyecto, señor? Dígame, por ejemplo: «dile a Claude en Fingest que \(instruction.prefix(40))…»."
@@ -28,9 +28,15 @@ extension AppModel {
             return "Claude sigue trabajando en «\(project.nombre)», señor; lleva \(runner.minutes(project.nombre)) min. Le aviso cuando termine."
         }
         guard let clean = ProjectTalk.cleanPrompt(instruction) else { return "No entendí qué le digo a Claude, señor." }
-        let prompt = reply ? ClaudeCode.replyPrompt(clean, approved: approved) : ClaudeCode.firstPrompt(project: project.nombre, request: clean)
+        // WP0.1b: un encargo NUEVO no se delega si el proyecto tiene cambios sin guardar (Claude podría pisarlos). Las respuestas
+        // dentro de una conversación ya abierta sí pasan: los cambios sin guardar son los que el propio Claude acaba de hacer.
+        if !reply, let folders = ProjectLauncher.claudeFolders(of: project) {
+            let dirty = ClaudeRunner.dirtyFolders([folders.work] + folders.extra)
+            if !dirty.isEmpty { return ClaudeCode.dirtyRefusal(project: project.nombre, folders: dirty) }
+        }
+        let prompt = reply ? ClaudeCode.replyPrompt(clean) : ClaudeCode.firstPrompt(project: project.nombre, request: clean)
         runner.awaitingReply = nil
-        let started = runner.start(project: project, prompt: prompt, approved: approved) { [weak self] result, stopped in
+        let started = runner.start(project: project, prompt: prompt) { [weak self] result, stopped in
             self?.claudeFinished(project.nombre, result, stopped: stopped, byVoice: byVoice)
         }
         switch started {
@@ -79,10 +85,9 @@ extension AppModel {
             return false
         }
         let project = ProjectsFile.load()?.proyectos.first { $0.nombre == name }
-        // «Sí, autorizo» después de que a Claude se le negaron comandos: ahora sí puede usarlos (con los límites de siempre).
-        let approve = runner.lastDenied && (ProjectTalk.grantsPermission(q) || yesNoAnswer(q) == .yes)
-        if approve {
-            say(tellClaude(project, instruction: "Sí, autorizo. Haz lo que necesitabas hacer.", reply: true, approved: true, byVoice: byVoice))
+        // «Sí, autorizo» ya NO cambia permisos (contención interina, WP0.1b): solo se explica. Claude queda esperando.
+        if runner.lastDenied && ProjectTalk.grantsPermission(q) {
+            say(ClaudeCode.noAuthorizationText)
             return true
         }
         switch yesNoAnswer(q) {

@@ -22,8 +22,32 @@ final class ClaudeRunner {
     /// El proyecto cuya respuesta de Claude está esperando tu «sí», «no» o «haz esto» (y desde cuándo).
     var awaitingReply: String?
     var awaitingSince: Date?
-    /// La última vez Claude necesitó comandos que se le negaron: tu «sí, autorizo» se los habilita (con los límites de siempre).
+    /// La última vez a Claude se le negaron comandos (solo sirve para contestar «sí, autorizo» con una explicación; ya no habilita nada).
     var lastDenied = false
+
+    /// Carpetas del proyecto con cambios sin guardar en git (`git status --porcelain` con algo escrito). Una carpeta que no es
+    /// un repositorio no cuenta (git contesta 128); si git no se puede ejecutar o tarda más de 10 s, se considera sucia (falla cerrado).
+    nonisolated static func dirtyFolders(_ folders: [String]) -> [String] {
+        folders.filter { folder in
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            p.arguments = ["-C", folder, "status", "--porcelain"]
+            p.standardInput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            do { try p.run() } catch { return true }
+            let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 10, execute: killer)
+            let data = (try? pipe.fileHandleForReading.readToEnd()) ?? Data()
+            p.waitUntilExit()
+            killer.cancel()
+            if p.terminationReason == .uncaughtSignal { return true }       // se cortó por tiempo
+            if p.terminationStatus == 128 { return false }                    // no es un repositorio
+            if p.terminationStatus != 0 { return true }
+            return ClaudeCode.hasUncommittedChanges(porcelain: String(decoding: data, as: UTF8.self))
+        }
+    }
 
     static let timeout: TimeInterval = 25 * 60
     private static let candidates = [".local/bin/claude", ".npm-global/bin/claude"]
@@ -59,7 +83,7 @@ final class ClaudeRunner {
     enum Start { case started, alreadyRunning, notInstalled, noFolder, failed }
 
     /// Lanza el encargo y vuelve ya; cuando Claude termina llama `done` (resultado, y si fue porque lo detuviste).
-    func start(project: Proyecto, prompt: String, approved: Bool = false, done: @escaping @MainActor (ClaudeCode.Result?, Bool) -> Void) -> Start {
+    func start(project: Proyecto, prompt: String, done: @escaping @MainActor (ClaudeCode.Result?, Bool) -> Void) -> Start {
         guard jobs[project.nombre] == nil else { return .alreadyRunning }
         guard let folders = ProjectLauncher.claudeFolders(of: project) else { return .noFolder }
         // En las pruebas (JARVIS_SIN_ABRIR) no corre Claude de verdad, salvo que se pida con JARVIS_CLAUDE_REAL=1.
@@ -73,7 +97,7 @@ final class ClaudeRunner {
         let job = Job()
         let p = job.process
         p.executableURL = binary
-        p.arguments = ClaudeCode.arguments(prompt: prompt, resume: savedSession(project.nombre), extraFolders: folders.extra, approved: approved)
+        p.arguments = ClaudeCode.arguments(prompt: prompt, resume: savedSession(project.nombre), extraFolders: folders.extra)
         p.currentDirectoryURL = URL(fileURLWithPath: folders.work)
         var env = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path

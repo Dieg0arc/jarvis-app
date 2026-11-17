@@ -18,28 +18,19 @@ public enum ClaudeCode {
         "Bash(rm:*)", "Bash(rmdir:*)", "Bash(sudo:*)", "Bash(git push:*)", "Bash(git commit:*)", "Bash(git reset:*)",
         "Bash(git checkout:*)", "Bash(git clean:*)", "Bash(git rebase:*)", "Bash(git stash:*)",
     ]
-    /// Con tu «sí, autorizo» Claude puede usar CUALQUIER comando… menos lo de arriba y esto (matar procesos, tocar Docker de forma
-    /// destructiva, publicar en internet, entrar a otros equipos, cambiar permisos). No es una muralla perfecta: es la segunda capa.
-    public static let approvedExtraBlocked: [String] = [
-        "Bash(kill:*)", "Bash(pkill:*)", "Bash(killall:*)", "Bash(launchctl:*)",
-        "Bash(docker rm:*)", "Bash(docker rmi:*)", "Bash(docker system:*)", "Bash(docker volume:*)", "Bash(docker image prune:*)",
-        "Bash(docker container prune:*)", "Bash(docker compose down:*)", "Bash(docker-compose down:*)",
-        "Bash(vercel:*)", "Bash(npx vercel:*)", "Bash(netlify:*)", "Bash(ssh:*)", "Bash(scp:*)", "Bash(git remote:*)",
-        "Bash(chmod:*)", "Bash(chown:*)", "Bash(dd:*)", "Bash(mkfs:*)",
-    ]
+    // CONTENCIÓN INTERINA (WP0.1b, 17-nov-2026): ya no existe el «sí, autorizo» que abría `Bash` libre. Los permisos de Claude
+    // son SIEMPRE los de arriba. Se retira al cerrar el WP1.5b (escalada por tarjeta con comando exacto y sandbox).
     public static let maxBudgetUSD = 3
     /// Una conversación con Claude se retoma si es de hace menos de esto.
     public static let sessionLifetime: TimeInterval = 3 * 3600
 
     /// Los argumentos de `claude`. `resume` retoma la conversación anterior; `extraFolders` son otras carpetas del proyecto
     /// (el back, la carpeta de la materia…) que Claude puede leer y editar además de la carpeta de trabajo.
-    /// `approved`: dijiste «sí, autorizo»: puede usar comandos (salvo los bloqueados, que siguen bloqueados).
-    public static func arguments(prompt: String, resume: String?, extraFolders: [String], approved: Bool = false) -> [String] {
-        let allowed = approved ? allowedTools + ["Bash"] : allowedTools
-        let blocked = approved ? blockedTools + approvedExtraBlocked : blockedTools
+    /// Nunca lleva `Bash` abierto ni `acceptEdits`: no hay forma de ampliar los permisos desde fuera.
+    public static func arguments(prompt: String, resume: String?, extraFolders: [String]) -> [String] {
         var a = ["-p", "--output-format", "json", "--permission-mode", "default",
-                 "--allowedTools", allowed.joined(separator: ","),
-                 "--disallowedTools", blocked.joined(separator: ","),
+                 "--allowedTools", allowedTools.joined(separator: ","),
+                 "--disallowedTools", blockedTools.joined(separator: ","),
                  "--max-budget-usd", String(maxBudgetUSD)]
         if let resume, isValidSession(resume) { a += ["--resume", resume] }
         for f in extraFolders where ProjectBook.isValidPath(f) { a += ["--add-dir", f] }
@@ -61,10 +52,25 @@ public enum ClaudeCode {
     }
 
     /// Respuesta de Diego a lo que Claude contó («sí, haz eso y eso»): sigue la misma conversación.
-    public static func replyPrompt(_ reply: String, approved: Bool = false) -> String {
-        let permiso = approved ? " Diego te AUTORIZA a usar comandos del terminal para esto (servidor, Docker, pruebas…), pero nunca borrar, usar sudo, guardar cambios en git ni publicar nada en internet." : ""
-        return "Diego responde: \(reply)\n\nHaz lo que te dice.\(permiso) \(rules)"
+    public static func replyPrompt(_ reply: String) -> String {
+        "Diego responde: \(reply)\n\nHaz lo que te dice. \(rules)"
     }
+
+    // MARK: Árbol sucio (WP0.1b): no se delega sobre trabajo sin guardar
+
+    /// `git status --porcelain` con algo escrito = hay cambios sin confirmar (modificados, nuevos o borrados).
+    public static func hasUncommittedChanges(porcelain: String) -> Bool {
+        !porcelain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Por qué Jarvis no le encarga nada a Claude ahora (y qué hacer).
+    public static func dirtyRefusal(project: String, folders: [String]) -> String {
+        let names = folders.map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: ", ")
+        return "No le encargo nada a Claude en «\(project)» todavía, señor: hay cambios sin guardar en git (\(names)) y Claude podría pisarlos. Guárdelos (commit) y me lo repite; así todo lo que Claude toque se puede deshacer."
+    }
+
+    /// Cuando dices «sí, autorizo»: ya no abre nada.
+    public static let noAuthorizationText = "Ya no hay autorización que dar, señor: por seguridad Claude solo usa su lista segura (leer, editar y correr pruebas). Si necesita un comando fuera de ella, córralo usted en la terminal."
 
     // MARK: Lo que contesta
 
@@ -116,13 +122,13 @@ public enum ClaudeCode {
             if out.count + s.count > 450 && !out.isEmpty { break }
             out += (out.isEmpty ? "" : " ") + s
         }
-        let need = r.denied.isEmpty ? "" : " Necesitó comandos que no le dejé usar; dígame si autoriza."
+        let need = r.denied.isEmpty ? "" : " Necesitó comandos que no le dejé usar; los detallo en el chat."
         return "Señor, Claude terminó en \(project). \(out)\(need) ¿Qué le digo?"
     }
 
     /// Lo que se agrega al chat cuando a Claude se le negó algo (por ejemplo, borrar).
     public static func deniedNote(_ r: Result) -> String? {
-        r.denied.isEmpty ? nil : "A Claude le negué usar comandos (\(r.denied.joined(separator: ", "))) que no están en su lista segura. Si quiere que los use, dígame «sí, autorizo»: así puede correr el servidor, Docker y pruebas, pero nunca borrar, usar sudo, guardar cambios en git ni publicar en internet."
+        r.denied.isEmpty ? nil : "A Claude le negué usar comandos (\(r.denied.joined(separator: ", "))) que no están en su lista segura, y por ahora no puedo habilitárselos. Si hacen falta (servidor, Docker…), córralos usted en la terminal."
     }
 
     static func sentences(_ s: String) -> [String] {

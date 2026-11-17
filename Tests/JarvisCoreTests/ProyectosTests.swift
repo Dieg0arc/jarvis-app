@@ -345,23 +345,31 @@ struct ClaudeCodeTests {
         #expect(!ClaudeCode.arguments(prompt: "x", resume: "--dangerously-skip-permissions", extraFolders: []).contains("--resume"))
     }
 
-    @Test("con «sí, autorizo» Claude puede usar comandos, pero borrar, sudo, git y publicar siguen bloqueados")
-    func autorizacion() {
-        let normal = ClaudeCode.arguments(prompt: "x", resume: nil, extraFolders: [])
-        let permitidoNormal = normal[normal.firstIndex(of: "--allowedTools")! + 1].split(separator: ",").map(String.init)
-        #expect(!permitidoNormal.contains("Bash"), "sin autorización no hay comandos libres")
-
-        let ok = ClaudeCode.arguments(prompt: "x", resume: nil, extraFolders: [], approved: true)
-        let permitido = ok[ok.firstIndex(of: "--allowedTools")! + 1].split(separator: ",").map(String.init)
-        let bloqueado = ok[ok.firstIndex(of: "--disallowedTools")! + 1]
-        #expect(permitido.contains("Bash"))
-        for peligro in ["Bash(rm:*)", "Bash(sudo:*)", "Bash(git commit:*)", "Bash(git push:*)", "Bash(pkill:*)", "Bash(docker volume:*)",
-                        "Bash(docker system:*)", "Bash(vercel:*)", "Bash(ssh:*)", "Bash(chmod:*)"] {
-            #expect(bloqueado.contains(peligro), "con autorización sigue bloqueado \(peligro)")
+    @Test("contención interina: Claude NUNCA lleva «Bash» abierto ni acceptEdits, con o sin sesión previa")
+    func nuncaBashAbierto() {
+        let sesion = "59fd7931-c92c-48f7-9bcc-79bbde9ae57c"
+        for a in [ClaudeCode.arguments(prompt: "x", resume: nil, extraFolders: []),
+                  ClaudeCode.arguments(prompt: "sí, autorizo", resume: sesion, extraFolders: ["/Users/diego/Projects/a"])] {
+            let permitido = a[a.firstIndex(of: "--allowedTools")! + 1].split(separator: ",").map(String.init)
+            #expect(!permitido.contains("Bash"), "no hay comandos libres")
+            #expect(permitido.allSatisfy { !$0.hasPrefix("Bash") || $0.hasPrefix("Bash(") })
+            #expect(a.contains("default") && !a.contains("acceptEdits") && !a.contains("bypassPermissions") && !a.contains("--dangerously-skip-permissions"))
+            #expect(a.suffix(2).first == "--")
         }
-        #expect(ok.suffix(2) == ["--", "x"] && ok.contains("default"))
-        #expect(ClaudeCode.replyPrompt("sí", approved: true).contains("AUTORIZA"))
         #expect(!ClaudeCode.replyPrompt("sí").contains("AUTORIZA"))
+        #expect(ClaudeCode.noAuthorizationText.contains("Ya no hay autorización"))
+    }
+
+    @Test("árbol sucio: cualquier cambio sin guardar bloquea el encargo, un árbol limpio no")
+    func arbolSucio() {
+        #expect(!ClaudeCode.hasUncommittedChanges(porcelain: ""))
+        #expect(!ClaudeCode.hasUncommittedChanges(porcelain: "\n  \n"))
+        for linea in [" M src/app.ts\n", "?? nuevo.txt\n", "D  viejo.ts\n", "A  otro.ts\n M x\n"] {
+            #expect(ClaudeCode.hasUncommittedChanges(porcelain: linea), "«\(linea)»")
+        }
+        let texto = ClaudeCode.dirtyRefusal(project: "Fingest", folders: ["/Users/d/Gestion/frontend_fingest", "/Users/d/Gestion/softure_fingest"])
+        #expect(texto.contains("Fingest") && texto.contains("frontend_fingest") && texto.contains("softure_fingest") && texto.contains("commit"))
+        #expect(!texto.contains("/Users/d"), "solo el nombre de la carpeta, no la ruta completa")
     }
 
     @Test("«sí, autorizo» se distingue de un «sí», y «¿cómo va?» pregunta por el avance")
@@ -371,8 +379,9 @@ struct ClaudeCodeTests {
         for t in ["como va el proyecto", "ya terminó", "cuánto falta", "en qué va"] { #expect(ProjectTalk.asksProgress(t), "«\(t)»") }
         #expect(!ProjectTalk.asksProgress("qué tengo hoy"))
         let r = ClaudeCode.Result(text: "Necesito correr el servidor.", denied: ["Bash"])
-        #expect(ClaudeCode.deniedNote(r)?.contains("sí, autorizo") == true)
-        #expect(ClaudeCode.spoken(project: "Fingest", r).contains("autoriza"))
+        #expect(ClaudeCode.deniedNote(r)?.contains("Bash") == true)
+        #expect(ClaudeCode.deniedNote(r)?.contains("dígame «sí, autorizo»") == false, "ya no se ofrece una autorización que no existe")
+        #expect(!ClaudeCode.spoken(project: "Fingest", r).contains("autoriza"))
     }
 
     @Test("lee la respuesta de Claude: texto, conversación, errores y lo que se le negó")

@@ -141,6 +141,33 @@ enum ProyectosTest {
             r = await decir("anota decirle a claude que revise el modulo")
             check(r.abierto.isEmpty, "«anota…» sigue siendo una tarea, no un encargo a Claude")
 
+            print("\n== Contención (WP0.1b): árbol sucio y «sí, autorizo» ==")
+            func git(_ dir: URL, _ args: [String]) {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+                p.arguments = ["-C", dir.path, "-c", "user.name=prueba", "-c", "user.email=prueba@example.com"] + args
+                p.standardOutput = FileHandle.nullDevice
+                p.standardError = FileHandle.nullDevice
+                try? p.run()
+                p.waitUntilExit()
+            }
+            git(front, ["init", "-q"]); git(front, ["add", "."]); git(front, ["commit", "-q", "-m", "base"])
+            let sucio = front.appendingPathComponent("sin-guardar.txt")
+            try? Data("cambio".utf8).write(to: sucio)
+            r = await decir("dile a claude que haga un testeo del modulo cdt")
+            print("   Jarvis: \(r.texto)")
+            check(r.abierto.isEmpty && r.texto.contains("cambios sin guardar") && r.texto.contains("frontend_fingest"), "con un archivo sin guardar NO se lo encarga a Claude y dice cuál carpeta")
+            check(!r.texto.contains(ProjectLauncher.home), "el rechazo no muestra la ruta completa")
+            try? fm.removeItem(at: sucio)
+            r = await decir("dile a claude que haga un testeo del modulo cdt")
+            check(r.abierto.count == 1 && r.abierto[0].hasPrefix("claude:Fingest:"), "con el árbol limpio SÍ se lo encarga: \(r.abierto.map { $0.prefix(40) })")
+            ClaudeRunner.shared.lastDenied = true
+            r = await decir("sí, autorizo")
+            print("   Jarvis: \(r.texto)")
+            check(r.abierto.isEmpty && r.texto.contains("Ya no hay autorización"), "«sí, autorizo» no le manda nada a Claude ni cambia permisos")
+            check(ClaudeRunner.shared.awaitingReply == "Fingest", "Claude sigue esperando tu respuesta de verdad")
+            ClaudeRunner.shared.lastDenied = false
+            ClaudeRunner.shared.awaitingReply = nil
         }
 
         if env["JARVIS_CLAUDE_REAL"] != nil {
