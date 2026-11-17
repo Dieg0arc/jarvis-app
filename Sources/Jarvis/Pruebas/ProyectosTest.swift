@@ -117,6 +117,13 @@ enum ProyectosTest {
         r = await decir("no")
         check(r.texto.contains("No lo guardo") && ProjectsFile.load()?.proyectos.count == 1, "«no» → «\(r.texto)» y siguen 1 solo proyecto")
 
+        print("\n== «no, llámalo Zeta»: corrige el nombre y vuelve a preguntar (no es un «no») ==")
+        r = await decir("tengo un proyecto que se llama Zaza, estos son los links: https://github.com/diego/zaza")
+        r = await decir("no, llámalo \"Zeta\"")
+        check(r.texto.contains("¿Guardo el proyecto «Zeta»") && m.pendingProject?.name == "Zeta", "pregunta de nuevo con el nombre nuevo: «\(r.texto.prefix(60))…»")
+        r = await decir("no")
+        check(ProjectsFile.load()?.proyectos.count == 1, "y con «no» no se guarda nada")
+
         print("\n== Un nombre que no conoce ==")
         r = await decir("voy a trabajar en Quimera")
         check(r.texto.contains("No conozco «Quimera»") && r.abierto.isEmpty, "ofrece aprenderlo: «\(r.texto.prefix(60))…»")

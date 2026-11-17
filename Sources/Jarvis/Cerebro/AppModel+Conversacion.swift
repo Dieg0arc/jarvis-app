@@ -82,6 +82,13 @@ extension AppModel {
         // Si acabo de preguntar «¿Guardo el proyecto…?», tu «sí» o «no» es la respuesta. Otra cosa: se olvida la propuesta.
         if let draft = pendingProject {
             pendingProject = nil
+            // «no, llámalo Fingest»: es corregir el nombre, no un «no». Se vuelve a preguntar con el nombre nuevo.
+            if let newName = ProjectTalk.explicitName(q) {
+                var renamed = draft
+                renamed.name = newName
+                say(askToSaveProject(renamed))
+                return
+            }
             switch yesNoAnswer(q) {
             case .yes?:
                 say(saveProject(draft))

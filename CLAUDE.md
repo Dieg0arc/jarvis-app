@@ -15,7 +15,7 @@ App nativa de Mac (SwiftUI, SwiftPM): asistente personal **Jarvis** con tareas (
 - Equipo: MacBook Air M4, 16 GB, macOS 26.7.1 (uso personal; ADR-018). Compila solo con Command Line Tools (sin Xcode).
 
 ## Comandos
-- Pruebas: `./tools/test.sh` (**212** deben pasar).
+- Pruebas: `./tools/test.sh` (**215** deben pasar).
 - Conversación real de punta a punta: `JARVIS_SELFTEST=conversacion JARVIS_SIN_ABRIR=1 .build/debug/Jarvis` (con `JARVIS_FAKE_NOW="17:45"` simula la hora). Proyectos y Claude: `JARVIS_SELFTEST=proyectos JARVIS_SIN_ABRIR=1 JARVIS_PROYECTOS_DIR=<carpeta vacía>`.
 - Instalar: `./install.sh` (**cierra Jarvis y no siempre lo reabre**: después `open ~/Applications/Jarvis.app`; firma con «Jarvis Local»; si falta: `./tools/crear-firma.sh`).
 

@@ -213,3 +213,59 @@ struct PreguntasProyectosTests {
         #expect(s.contains("NUNCA digas qué proyectos tiene guardados"))
     }
 }
+
+@Suite("Ponerle el nombre que tú dices")
+struct NombreExplicitoTests {
+    let base = "/Users/diego/Documents/Universidad/SemestreVIII/Materias/Gestion"
+    var inspector: PathInspector {
+        let b = base
+        return { p in p.hasSuffix(".pdf") ? .file : (p.hasPrefix(b) ? .folder(hasDevScript: p.contains("frontend_fingest")) : .missing) }
+    }
+
+    /// El texto de verdad que pegó Diego (recortado): la línea del PDF trae la palabra «PROYECTO» y antes se tomó como nombre.
+    var pegado: String {
+        """
+        guarda esto como Fingest
+
+        # **FINGEST — CONFIGURACIÓN, RECURSOS Y PROTOCOLO DE INICIO**
+
+        ## **2. CARPETA PRINCIPAL DEL PROYECTO**
+        Ruta:
+        `\(base)/`
+
+        ## **4. FRONTEND**
+        Nombre: Fingest-Front
+        Ruta completa:
+        `\(base)/Proyecto/Fingest-Front/frontend_fingest/`
+
+        ## **5. DOCUMENTO PDF — INFORMACIÓN BASE**
+        Nombre:
+        `FORMATO GUIA DEL PROYECTO NUCLEAR -8S-II-2026 (información base).pdf`
+        Ruta completa:
+        `\(base)/Proyecto/FORMATO GUIA DEL PROYECTO NUCLEAR -8S-II-2026 (información base).pdf`
+        """
+    }
+
+    @Test("«guarda esto como Fingest» manda sobre cualquier «proyecto» del texto pegado")
+    func guardaComo() {
+        let d = ProjectTalk.teach(pegado, book: ProjectBook(), inspect: inspector)
+        #expect(d?.name == "Fingest")
+        #expect(d?.archivos.count == 1)
+    }
+
+    @Test("el nombre de un archivo no es el nombre del proyecto")
+    func archivoNoEsNombre() {
+        #expect(ProjectTalk.declaredName("`FORMATO GUIA DEL PROYECTO NUCLEAR -8S-II-2026 (información base).pdf`") == nil)
+    }
+
+    @Test("formas de decir el nombre")
+    func formas() {
+        #expect(ProjectTalk.explicitName("no, llámalo \"Fingest\"") == "Fingest")
+        #expect(ProjectTalk.explicitName("llamalo fingest") == "Fingest")
+        #expect(ProjectTalk.explicitName("guárdalo como Fingest Universidad") == "Fingest Universidad")
+        #expect(ProjectTalk.explicitName("ponle de nombre Fingest") == "Fingest")
+        #expect(ProjectTalk.explicitName("el nombre del proyecto es Fingest.") == "Fingest")
+        #expect(ProjectTalk.explicitName("sí") == nil && ProjectTalk.explicitName("no gracias") == nil)
+        #expect(ProjectTalk.explicitName("guarda esto como la tarea") == nil)
+    }
+}

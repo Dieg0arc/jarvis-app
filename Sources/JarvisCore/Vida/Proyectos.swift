@@ -418,7 +418,27 @@ public enum ProjectTalk {
         return nil
     }
 
+    /// «guarda esto como Fingest», «llámalo Fingest», «ponle de nombre Fingest», «el nombre es Fingest»: el nombre lo dices tú, tal cual.
+    /// Tiene prioridad sobre cualquier palabra «proyecto» que aparezca dentro de un texto pegado.
+    public static func explicitName(_ text: String) -> String? {
+        let text = text.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "`", with: "")
+        let pattern = #"(?i)(?:gu[aá]rd(?:a|alo|ala|ar)\s+(?:esto\s+|eso\s+|todo\s+)?como|ll[aá]ma(?:lo|la)|ponle\s+(?:de\s+)?nombre|el\s+nombre\s+(?:del\s+proyecto\s+)?es)\s+["«“']?([^\n.,;:!?"»”']{2,40})"#
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+              let r = Range(m.range(at: 1), in: text) else { return nil }
+        let name = text[r].trimmingCharacters(in: .whitespaces)
+        let first = ProjectBook.key(String(name.split(separator: " ").first ?? ""))
+        guard ProjectBook.isValidName(name), !nameStops.contains(first), !notAProject.contains(first) else { return nil }
+        return titled(name)
+    }
+
+    /// Una línea que es el nombre de un archivo («FORMATO GUIA DEL PROYECTO … .pdf») no declara el nombre del proyecto.
+    private static func looksLikeFileName(_ line: String) -> Bool {
+        line.range(of: #"\.(pdf|docx?|xlsx?|pptx?|png|jpe?g|txt|md|zip)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     private static func declaredNameInLine(_ text: String) -> String? {
+        if looksLikeFileName(text) { return nil }
         let tokens = text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         guard let i = tokens.firstIndex(where: { nameKeywords.contains(ProjectBook.key(punctuationTrimmed($0))) }) else { return nil }
         var j = i + 1
@@ -464,7 +484,9 @@ public enum ProjectTalk {
         // Lo que va DENTRO de un enlace o una ruta («…/fingest-front») no cuenta como nombrar el proyecto.
         let spoken = spokenPart(text)
         let name: String
-        if let known = book.find(in: spoken), ProjectBook.words(spoken).contains(where: teachCues.contains) {
+        if let said = explicitName(spoken) {
+            name = said
+        } else if let known = book.find(in: spoken), ProjectBook.words(spoken).contains(where: teachCues.contains) {
             name = known.nombre
         } else if let declared = declaredName(spoken) {
             name = titled(declared)
