@@ -61,4 +61,30 @@ struct CorrerProyectoTests {
         #expect(ProjectTalk.noProjectToRun(known: []).contains("Enséñeme"))
         #expect(ProjectTalk.noProjectToRun(known: ["Fingest", "Zaza"]).contains("Fingest, Zaza"))
     }
+
+    private func abre(_ frase: String) -> Bool { if case .openProject(let p) = ruta(frase) { return p.nombre == "Fingest" } else { return false } }
+
+    @Test("«trabajemos Fingest» (sin «en») y sus variantes abren el proyecto")
+    func trabajemos() {
+        for f in ["trabajemos fingest", "trabajemos en fingest", "a trabajar fingest", "sigamos con fingest", "continuemos con fin gest",
+                  "retomemos fingest", "avancemos en fingest", "vamos a trabajar fingest"] {
+            #expect(abre(f), "«\(f)» → \(ruta(f))")
+        }
+    }
+
+    @Test("la queja de la captura se resuelve haciendo lo pedido, no con una excusa del modelo")
+    func queja() {
+        #expect(abre("entonces por que cuando te digo que trabajemos fingest no abres eso"))
+        #expect(abre("¿por qué no abres fingest cuando te lo pido?"))
+        #expect(esCorrer("por que no corres fingest"))
+        #expect(!abre("¿cuánto he trabajado en fingest?"), "una pregunta de curiosidad no abre nada")
+        #expect(!esCorrer("¿qué es desplegar fingest?"))
+    }
+
+    @Test("el modelo ya no manda al usuario a «decirle a Claude» que abra o corra algo")
+    func modeloNoMandaAClaude() {
+        let s = ChatPrompt.system(useTasks: false, tasks: [], events: [], calendarGranted: false)
+        #expect(s.contains("NUNCA le sugieras decirle a Claude que abra, corra o despliegue"))
+        #expect(s.contains("voy a trabajar en") && s.contains("corre <proyecto>"))
+    }
 }

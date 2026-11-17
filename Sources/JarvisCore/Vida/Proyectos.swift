@@ -463,9 +463,23 @@ public enum ProjectTalk {
         " trabajar en ", " trabajando en ", " trabajo en ", " abre ", " abrir ", " abreme ", " ejecuta ", " ejecutar ",
         " empecemos ", " empezar ", " comencemos ", " vamos con ", " voy con ", " inicia ", " iniciar ", " arranca ",
         " lanza ", " estudiar ", " hacer ", " haciendo ", " avanzar ", " avanzando ", " seguir con ", " continuar ",
+        " trabajemos ", " trabajamos ", " trabaja ", " trabajen ", " a trabajar ", " avancemos ", " sigamos ", " continuemos ",
+        " retomemos ", " retomar ", " estudiemos ", " repasemos ",
     ]
 
     /// ¿Dices que vas a trabajar o abrir algo? (junto a un proyecto que conozco, abre todo lo suyo).
+    /// «¿Por qué cuando te digo que trabajemos Fingest no abres eso?»: no es una pregunta de curiosidad, es una queja; se hace lo pedido.
+    public static func complainsNotOpening(_ text: String) -> Bool {
+        let t = " " + ProjectBook.words(text).joined(separator: " ") + " "
+        return [" no abres ", " no abre ", " no abriste ", " no lo abres ", " no lo abre ", " no los abres ", " no corres ", " no levantas ",
+                " no despliegas ", " no lo corres ", " no lo levantas ", " no haces eso ", " no lo haces "].contains(where: { t.contains($0) })
+    }
+    /// ¿La queja es por no correr / levantar / desplegar (y no por no abrir)?
+    public static func complainsNotRunning(_ text: String) -> Bool {
+        let t = " " + ProjectBook.words(text).joined(separator: " ") + " "
+        return [" no corres ", " no levantas ", " no despliegas ", " no lo corres ", " no lo levantas "].contains(where: { t.contains($0) })
+    }
+
     public static func wantsToWork(_ text: String) -> Bool {
         let t = " " + ProjectBook.words(text).joined(separator: " ") + " "
         return workCues.contains(where: { t.contains($0) })

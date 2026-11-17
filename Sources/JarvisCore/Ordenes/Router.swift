@@ -161,6 +161,11 @@ public enum Router {
             if hasRecentContext, !Intent.isQuestion(text), has(t, followUpWords) { return .taskOrder }
         }
 
+        // 4-) Una queja con el nombre de un proyecto («¿por qué cuando te digo que trabajemos Fingest no abres eso?»): se hace lo pedido.
+        if isQuestion, ProjectTalk.complainsNotOpening(text), let named = projects.find(in: text) {
+            return ProjectTalk.complainsNotRunning(text) ? .runProject(named) : .openProject(named)
+        }
+
         // 4a) «Corre el proyecto», «despliega Fingest», «levanta el servidor»: Warp + el comando de cada carpeta. Sin Claude.
         if !isQuestion || isPolite {
             let named = projects.find(in: text)
