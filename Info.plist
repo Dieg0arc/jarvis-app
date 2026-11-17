@@ -23,16 +23,16 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Jarvis lee tus Recordatorios para mostrarte tus tareas del día. Solo lectura.</string>
+	<string>Jarvis usa la Automatización para leer tus Recordatorios, para crear, editar o completar tareas solo cuando tú confirmas una tarjeta (nunca borra) y para reproducir tu playlist en Spotify.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Jarvis lee tu calendario para saber cuándo estás libre y armar el plan del día. Solo lectura.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>Jarvis lee tu calendario para saber cuándo estás libre y armar el plan del día. Solo lectura.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Jarvis usa el micrófono solo cuando pulsas el botón de hablar. El audio se procesa dentro de tu Mac.</string>
+	<string>Jarvis usa el micrófono mientras la escucha está encendida (cuando tocas el cerebro) y hasta que la apagas. Tu voz se convierte en texto dentro de tu Mac.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Jarvis convierte tu voz en texto con el dictado de tu Mac, sin enviarla a internet.</string>
 	<key>NSRemindersUsageDescription</key>
-	<string>Jarvis lee tus Recordatorios para mostrarte tus tareas del día. Solo lectura.</string>
+	<string>Jarvis lee tus Recordatorios para mostrarte tus tareas del día y, solo cuando tú confirmas una tarjeta, crea, edita o completa una tarea. Nunca borra.</string>
 </dict>
 </plist>

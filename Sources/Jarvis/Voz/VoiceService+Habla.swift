@@ -54,7 +54,8 @@ extension VoiceService {
     /// Dice varias cosas seguidas y vuelve a escuchar al final:
     ///  · una frase fija suena con la voz de Ultron, desde su audio guardado (al instante, sin internet);
     ///    si ese audio aún no existe, se dice con la voz local;
-    ///  · un texto suena con la voz local de Jarvis (puede llevar datos tuyos, por eso nunca sale del Mac).
+    ///  · un texto suena con la voz elegida: por defecto Álvaro (el texto viaja a Microsoft) o la voz local si `voz.txt` dice `local`
+///    o no hay internet (ver `VoiceService+Alvaro`).
     func say(_ items: [Spoken]) {
         let token = beginSpeaking()
         Task { [weak self] in

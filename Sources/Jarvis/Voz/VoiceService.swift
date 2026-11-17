@@ -5,7 +5,9 @@ import Speech
 import JarvisCore
 
 /// Voz de Jarvis. Tocas el cerebro y se queda escuchando; solo atiende lo que empieza con «Jarvis».
-/// Todo ocurre dentro del Mac: el dictado es el del sistema en modo local y la voz es la del sistema.
+/// Lo que TÚ dices se convierte en texto dentro del Mac (dictado del sistema en modo local, nunca el de internet). Lo que Jarvis
+/// RESPONDE suena por defecto con la voz de Álvaro (edge-tts), y eso envía ese texto a Microsoft; con `voice/voz.txt` = `local`
+/// (o sin internet) suena con voz local y nada sale del Mac.
 /// Si el dictado local en español no está instalado, no se usa el de Apple en internet: se avisa.
 @MainActor
 final class VoiceService: NSObject, ObservableObject, AVSpeechSynthesizerDelegate, AVAudioPlayerDelegate {

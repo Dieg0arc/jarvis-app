@@ -42,9 +42,9 @@ struct StatusPill: View {
 
     private var text: String {
         if jarvis.online {
-            return jarvis.model.isEmpty ? "Jarvis en línea · 100 % local" : "Jarvis en línea · \(jarvis.model) · 100 % local"
+            return jarvis.model.isEmpty ? "Jarvis en línea" : "Jarvis en línea · modelo local \(jarvis.model)"
         }
-        return jarvis.starting ? "Encendiendo… puede tardar un par de minutos" : "Jarvis apagado"
+        return jarvis.starting ? "Encendiendo Ollama…" : "Jarvis apagado"
     }
 
     var body: some View {
