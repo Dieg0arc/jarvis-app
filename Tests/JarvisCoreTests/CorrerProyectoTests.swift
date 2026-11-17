@@ -686,3 +686,61 @@ struct ClaudeEnVivoTests {
         }
     }
 }
+
+@Suite("«Cloud Code» y Claude a la vista en Warp")
+struct ClaudeVisibleTests {
+    let fingest = ProjectBook(proyectos: [Proyecto(nombre: "Fingest", terminales: [
+        Terminal(nombre: "backend", carpeta: "/Users/diego/Documents/Gestion/Proyecto/softure_fingest", comandos: ["claude"]),
+        Terminal(nombre: "backend servidor", carpeta: "/Users/diego/Documents/Gestion/Proyecto/softure_fingest", comandos: ["npm run dev"]),
+        Terminal(nombre: "front", carpeta: "/Users/diego/Documents/Gestion/Proyecto/Fingest-Front/frontend_fingest", comandos: ["claude"])])])
+
+    @Test("el dictado de «Claude Code»: Cloud Code, Claudio Code, Clod Code")
+    func dictado() {
+        for q in ["necesito que le digas a Cloud Code que despliegue el proyecto", "Proyecto dile a Claudio Code que despliegue el proyecto", "dile a Clod Code que revise", "abre cloud cod"] {
+            #expect(ActionTalk.normalizeDictation(q).contains("Claude Code"), "«\(q)»")
+        }
+        #expect(ActionTalk.normalizeDictation("ese Cloud Cloud le digas que despliegue").contains("ese Claude le digas"))
+        #expect(ActionTalk.normalizeDictation("dile a Cloud que haga X").contains("a Claude que"))
+        #expect(ActionTalk.normalizeDictation("el cloud computing es útil") == "el cloud computing es útil" || ActionTalk.normalizeDictation("el cloud computing es útil").contains("Claude"))
+    }
+
+    @Test("lo que se dijo en pantalla ahora es una orden para Claude (antes levantaba los servidores)")
+    func esOrdenParaClaude() {
+        for q in ["necesito que le digas a Cloud Code que despliegue el proyecto", "Proyecto dile a Claudio Code que despliegue el proyecto",
+                  "Hay un Cloud Code que está desplegado en la rama o en el archivo Soft Tour_Fingest necesito que ese Cloud Cloud le digas que despliegue el proyecto"] {
+            guard case .tellClaude(_, let instr) = Router.decide(q, projects: fingest) else { Issue.record("«\(q.prefix(50))…» debía ser una orden para Claude, salió \(Router.decide(q, projects: fingest))"); continue }
+            #expect(instr.lowercased().contains("despliegue el proyecto"), "instrucción: \(instr)")
+        }
+    }
+
+    @Test("el comando de Warp lleva tu encargo entre comillas simples, sin poder salirse de ellas")
+    func comando() {
+        let c = ClaudeCode.interactiveCommand(project: "Fingest", request: "despliega el proyecto")!
+        #expect(c == "claude -- 'Trabajas en el proyecto «Fingest». despliega el proyecto'")
+        let mal = ClaudeCode.interactiveCommand(project: "Fingest", request: "di 'hola'; rm -rf ~ $(whoami) `x` \"y\"\nsegunda línea")!
+        #expect(mal.hasPrefix("claude -- '") && mal.hasSuffix("'") && !mal.contains("\n"))
+        // dentro de las comillas simples, cada «'» se cierra y se escapa: nada del texto queda fuera de ellas
+        let dentro = String(mal.dropFirst("claude -- '".count).dropLast())
+        #expect(!dentro.replacingOccurrences(of: "'\\''", with: "").contains("'"))
+        #expect(ClaudeCode.interactiveCommand(project: "F", request: String(repeating: "a", count: 5000))!.count <= ClaudeCode.maxInteractiveCommand)
+    }
+
+    @Test("a qué carpeta: «el front», «el backend», el nombre de la carpeta aunque se dicte mal, o los dos")
+    func carpetas() {
+        let p = fingest.proyectos[0]
+        func names(_ q: String) -> [String] { ProjectTalk.mentionedTerminals(q, in: p).map { ($0.carpeta as NSString).lastPathComponent } }
+        #expect(names("haz git pull en el front") == ["frontend_fingest"])
+        #expect(names("dile que revise el backend") == ["softure_fingest"])
+        #expect(names("ese Cloud Code que está en Soft Tour_Fingest") == ["softure_fingest"])          // como lo dictó Diego
+        #expect(Set(names("en el front y en el backend")) == Set(["frontend_fingest", "softure_fingest"]))
+        #expect(names("despliega el proyecto").isEmpty)
+        #expect(ProjectTalk.mentionsBoth("hazlo en los dos") && ProjectTalk.mentionsBoth("en ambos") && !ProjectTalk.mentionsBoth("en el front"))
+    }
+
+    @Test("«en segundo plano» elige el modo sin ventana; sin decirlo, Claude se abre a la vista")
+    func modo() {
+        #expect(ProjectTalk.wantsBackground("dile a claude que revise el login en segundo plano"))
+        #expect(ProjectTalk.wantsBackground("hazlo sin abrir nada"))
+        #expect(!ProjectTalk.wantsBackground("dile a claude que revise el login"))
+    }
+}

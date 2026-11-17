@@ -43,6 +43,55 @@ extension AppModel {
         return startClaude(project, prompt: prompt, shown: clean, grants: [], byVoice: byVoice)
     }
 
+    /// «Dile a Claude que…» (lo normal): abre Claude Code en una pestaña de Warp YA con tu encargo, a la vista. Tú lo ves trabajar y le escribes
+    /// ahí mismo cuando quieras; los permisos los das tú en esa pestaña. Dice en qué carpeta(s) lo abrió. Con «en segundo plano» corre sin
+    /// abrir nada (ver `tellClaude`). Si no hay Warp, cae al modo en segundo plano.
+    func tellClaudeVisible(_ named: Proyecto?, instruction: String, said: String, byVoice: Bool) -> String {
+        guard ProjectsFile.load() != nil else { return Self.unreadable }
+        guard let project = claudeProject(named) else {
+            return "¿En qué proyecto, señor? Dígame, por ejemplo: «dile a Claude en Fingest que \(instruction.prefix(40))…»."
+        }
+        guard let clean = ProjectTalk.cleanPrompt(instruction) else { return "No entendí qué le digo a Claude, señor." }
+        // ¿En qué carpeta(s)? La que nombraste («el front», «softure_fingest»), «los dos»/«ambos», o donde Claude ya trabaja en el proyecto.
+        func existing(_ ts: [Terminal]) -> [Terminal] {
+            var seen = Set<String>()
+            return ts.filter { t in
+                guard case .folder = ProjectLauncher.inspect(t.carpeta) else { return false }
+                return seen.insert(t.carpeta).inserted
+            }
+        }
+        var targets = existing(ProjectTalk.mentionedTerminals(said, in: project))
+        if targets.isEmpty, ProjectTalk.mentionsBoth(said) { targets = existing(project.terminales) }
+        if targets.isEmpty, let t = ProjectLauncher.claudeTerminal(of: project) { targets = [t] }
+        let commands: [(Terminal, String)] = targets.compactMap { t in
+            ClaudeCode.interactiveCommand(project: project.nombre, request: clean).map { (t, $0) }
+        }
+        guard !commands.isEmpty else { return tellClaude(named, instruction: instruction, byVoice: byVoice) }
+        UserDefaults.standard.set(project.nombre, forKey: Self.lastProjectKey)
+
+        // Primera pestaña ya; las demás espaciadas (Warp abre una por vez).
+        var firstOK = false
+        for (i, item) in commands.enumerated() where i == 0 {
+            let tab = "jarvis_claude_\(ClaudeLog.slug(project.nombre))_\(ClaudeLog.slug((item.0.carpeta as NSString).lastPathComponent))"
+            firstOK = ProjectLauncher.openAdHocTerminal(command: item.1, folder: item.0.carpeta, name: tab, maxLength: ClaudeCode.maxInteractiveCommand)
+        }
+        guard firstOK else {
+            return "No pude abrir Warp, señor; lo hago en segundo plano. " + tellClaude(named, instruction: instruction, byVoice: byVoice)
+        }
+        if commands.count > 1 {
+            let rest = Array(commands.dropFirst())
+            Task { @MainActor in
+                for item in rest {
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    let tab = "jarvis_claude_\(ClaudeLog.slug(project.nombre))_\(ClaudeLog.slug((item.0.carpeta as NSString).lastPathComponent))"
+                    _ = ProjectLauncher.openAdHocTerminal(command: item.1, folder: item.0.carpeta, name: tab, maxLength: ClaudeCode.maxInteractiveCommand)
+                }
+            }
+        }
+        let where_ = commands.map { (ProjectProtocol.role(of: $0.0) + " (\(($0.0.carpeta as NSString).lastPathComponent))") }.joined(separator: " y ")
+        return "Listo, señor. Abrí Claude Code en Warp en \(where_) con su encargo: «\(String(clean.prefix(120)))». Ahí lo ve trabajar y puede escribirle directamente; los permisos se los da usted en esa pestaña. Si prefiere que lo haga sin abrir nada, dígame «… en segundo plano»."
+    }
+
     /// Arranca a Claude (con los comandos que autorizaste, si los hay) y cuenta cómo salió el arranque.
     private func startClaude(_ project: Proyecto, prompt: String, shown: String, grants: [String], byVoice: Bool) -> String {
         let runner = ClaudeRunner.shared

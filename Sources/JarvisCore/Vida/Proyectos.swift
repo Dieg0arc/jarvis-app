@@ -765,6 +765,44 @@ public enum ProjectTalk {
         return "Tengo guardado\(names.count > 1 ? "s" : ""): \(list)."
     }
 
+    // MARK: A qué Claude se lo dices (y dónde)
+
+    /// «… en segundo plano»: el encargo corre sin abrir nada (Jarvis te cuenta al final). Si no lo dices, se abre Claude Code en Warp a la vista.
+    public static func wantsBackground(_ text: String) -> Bool {
+        hasPhrase(text, ["en segundo plano", "en background", "sin abrir warp", "sin abrir nada", "por detras", "sin que lo vea", "en silencio"])
+    }
+
+    /// «Tanto en el front como en el back», «en los dos», «ambos».
+    public static func mentionsBoth(_ text: String) -> Bool {
+        let w = Set(ProjectBook.words(text))
+        let front = !w.isDisjoint(with: ["front", "frontend", "cliente"]), back = !w.isDisjoint(with: ["back", "backend", "servidor"])
+        return (front && back) || !w.isDisjoint(with: ["ambos", "ambas"]) || hasPhrase(text, ["los dos", "las dos", "los 2", "front y back", "tanto en front"])
+    }
+
+    /// Las carpetas del proyecto que nombraste: «el front», «el backend», o su nombre aunque el dictado lo destroce («Soft Tour_Fingest» →
+    /// `softure_fingest`). Una terminal por carpeta distinta; vacío si no nombraste ninguna.
+    public static func mentionedTerminals(_ text: String, in p: Proyecto) -> [Terminal] {
+        let w = ProjectBook.words(text)
+        let set = Set(w)
+        var out: [Terminal] = []
+        func add(_ t: Terminal) { if !out.contains(where: { $0.carpeta == t.carpeta }) { out.append(t) } }
+        let wantsFront = !set.isDisjoint(with: ["front", "frontend", "cliente"]), wantsBack = !set.isDisjoint(with: ["back", "backend", "servidor"])
+        for t in p.terminales {
+            let isFront = ProjectProtocol.role(of: t) == "Frontend"
+            if (isFront && wantsFront) || (!isFront && wantsBack) { add(t); continue }
+            let name = ProjectBook.key((t.carpeta as NSString).lastPathComponent)
+            guard name.count >= 5 else { continue }
+            for n in 1...3 where w.count >= n {
+                for start in 0...(w.count - n) {
+                    let cand = w[start..<(start + n)].joined()
+                    let tol = name.count >= 12 ? 3 : (name.count >= 8 ? 2 : 1)
+                    if cand == name || (cand.count >= 4 && Wake.distance(Array(cand), Array(name)) <= tol) { add(t) }
+                }
+            }
+        }
+        return out
+    }
+
     // MARK: «Muéstrame lo que hace Claude»
 
     /// «Muéstrame lo que hace Claude», «quiero ver a Claude», «abre el registro de Claude», «¿qué le dices a Claude?».

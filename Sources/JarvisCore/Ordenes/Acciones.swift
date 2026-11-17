@@ -117,8 +117,8 @@ public enum ActionTalk {
     }
 
     /// Parece un comando de verdad: una línea, no vacío, la primera palabra con letras, números o `./~-_`.
-    public static func isCommandLike(_ s: String) -> Bool {
-        guard !s.isEmpty, s.count <= 300, !s.contains("\n"), !s.contains("\r") else { return false }
+    public static func isCommandLike(_ s: String, maxLength: Int = 300) -> Bool {
+        guard !s.isEmpty, s.count <= maxLength, !s.contains("\n"), !s.contains("\r") else { return false }
         guard let first = s.split(separator: " ").first else { return false }
         return first.range(of: #"^[A-Za-z0-9./~_@:+-]+$"#, options: .regularExpression) != nil
     }
@@ -190,6 +190,10 @@ public enum ActionTalk {
         let rules: [(String, String)] = [
             (#"(?i)\bgirl\s*pool\b"#, "git pull"),
             (#"(?i)\b(?:get|git|yit|guit|jit|gui|girl)\s+(?:pool|pull|pul|poll|pol|bull|pur|pulled)\b"#, "git pull"),
+            // «Cloud Code», «Claudio Code», «Clod Code» → «Claude Code»; «a Cloud», «ese Cloud Cloud» → «Claude».
+            (#"(?i)\b(?:cloud|claudio|claud|clod|clau|cloude|clawd|clo|clon)\s+(?:code|cod|coud|cold|kod|coot|court)\b"#, "Claude Code"),
+            (#"(?i)\b(?:cloud|claudio|claud|clod)\s+(?:cloud|claudio|claude)\b"#, "Claude"),
+            (#"(?i)\b(a|con|de|ese|el|este|al)\s+(?:cloud|claudio|claud|clod)\b"#, "$1 Claude"),
             (#"(?i)\b(?:get|yit|guit|jit|girl)\s+(status|commit|push|fetch|clone|diff|log|stash|checkout|branch|merge)\b"#, "git $1"),
         ]
         for (p, r) in rules { s = s.replacingOccurrences(of: p, with: r, options: .regularExpression) }

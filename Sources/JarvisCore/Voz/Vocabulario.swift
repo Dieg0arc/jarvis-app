@@ -6,7 +6,7 @@ import Foundation
 public enum DictationVocabulary {
     /// Apps y servicios que Diego nombra en voz alta.
     public static let apps = ["Warp", "Brave", "Spotify", "Moodle", "Q10", "GitHub", "Claude", "Ollama", "Recordatorios",
-                               "git pull", "git status", "npm run dev", "backend", "frontend", "localhost"]
+                               "Claude Code", "git pull", "git status", "npm run dev", "backend", "frontend", "localhost"]
     /// Apple recomienda pocas frases; más de esto no ayuda.
     public static let maxPhrases = 100
     public static let maxLength = 60

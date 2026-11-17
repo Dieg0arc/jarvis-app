@@ -129,6 +129,19 @@ public enum ClaudeCode {
                       denied: unique, costUSD: obj["total_cost_usd"] as? Double, deniedCommands: cmds)
     }
 
+    // MARK: Claude a la vista (una pestaña de Warp con Claude Code interactivo)
+
+    /// Lo que Jarvis escribe en una pestaña de Warp para que Claude Code arranque YA con tu encargo: `claude -- 'tu encargo'`.
+    /// Ahí tú lo ves trabajar y puedes escribirle; los permisos los decides tú en esa pestaña (Claude te pregunta ahí).
+    /// El texto va entre comillas simples escapadas (no puede salirse de ellas) y sin saltos ni caracteres de control.
+    public static func interactiveCommand(project: String, request: String) -> String? {
+        guard let clean = ProjectTalk.cleanPrompt("Trabajas en el proyecto «\(project)». \(String(request.prefix(900)))") else { return nil }
+        let quoted = "'" + clean.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        let cmd = "claude -- \(quoted)"
+        return cmd.count <= maxInteractiveCommand ? cmd : nil
+    }
+    public static let maxInteractiveCommand = 1200
+
     // MARK: Claude en vivo (lo que le dices y lo que hace y responde, mientras trabaja)
 
     /// Un paso de Claude mientras trabaja (la salida `stream-json` de `claude -p`, una línea por evento).

@@ -163,8 +163,8 @@ enum ProjectLauncher {
 
     /// Abre una pestaña de Warp en `folder` y escribe `command` (ya autorizado por Diego, tal cual se le mostró). Una línea, sin comillas
     /// sueltas: se escapa para el archivo de Warp.
-    static func openAdHocTerminal(command: String, folder: String, name: String = "jarvis_comando") -> Bool {
-        guard ActionTalk.isCommandLike(command) else { return false }
+    static func openAdHocTerminal(command: String, folder: String, name: String = "jarvis_comando", maxLength: Int = 300) -> Bool {
+        guard ActionTalk.isCommandLike(command, maxLength: maxLength) else { return false }
         if folder != home { guard case .folder = inspect(folder) else { return false } }          // tu carpeta personal vale; otra carpeta tiene que existir y ser tuya
         if simulated { RoutineConfig.abiertoEnPruebas.append("terminal-comando:\(command)"); return true }
         let fm = FileManager.default

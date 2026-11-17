@@ -180,7 +180,7 @@ enum ProyectosTest {
 
         if env["JARVIS_CLAUDE_REAL"] == nil {
             print("\n== Jarvis le encarga cosas a Claude Code (simulado: no corre Claude de verdad) ==")
-            r = await decir("dile a claude que haga un testeo del modulo cdt por que parece que no esta calculando bien")
+            r = await decir("dile a claude que haga un testeo del modulo cdt por que parece que no esta calculando bien en segundo plano")
             print("   Jarvis: \(r.texto)")
             let aClaude = r.abierto.filter { $0.hasPrefix("claude:") }
             check(aClaude.count == 1 && aClaude[0].hasPrefix("claude:Fingest:") && aClaude[0].contains("testeo del modulo cdt"),
@@ -218,14 +218,14 @@ enum ProyectosTest {
             git(front, ["init", "-q"]); git(front, ["add", "."]); git(front, ["commit", "-q", "-m", "base"])
             let sucio = front.appendingPathComponent("sin-guardar.txt")
             try? Data("cambio".utf8).write(to: sucio)
-            r = await decir("dile a claude que haga un testeo del modulo cdt")
+            r = await decir("dile a claude que haga un testeo del modulo cdt en segundo plano")
             print("   Jarvis: \(r.texto)")
             check(r.abierto.isEmpty && r.texto.contains("cambios sin guardar") && r.texto.contains("frontend_fingest") && r.texto.contains("¿Lo autoriza"),
                   "con un archivo sin guardar PREGUNTA (no lo rechaza): «¿lo autoriza igual?» y dice cuál carpeta")
             check(!r.texto.contains(ProjectLauncher.home), "la pregunta no muestra la ruta completa")
             r = await decir("no")
             check(r.abierto.isEmpty && r.texto.contains("No lo hago"), "«no» → no se lo encarga a Claude")
-            r = await decir("dile a claude que haga un testeo del modulo cdt")
+            r = await decir("dile a claude que haga un testeo del modulo cdt en segundo plano")
             r = await decir("sí")
             check(r.abierto.count == 1 && r.abierto[0].hasPrefix("claude:Fingest:"), "con tu «sí» SÍ se lo encarga y sigue solo, sin más preguntas: \(r.abierto.map { $0.prefix(40) })")
             check(m.chat.contains { $0.silent && $0.text.contains("Claude terminó de trabajar en «Fingest»") && $0.text.contains("• Claude lee package.json") },
@@ -241,7 +241,7 @@ enum ProyectosTest {
 
             print("\n== Comandos que a Claude se le niegan: se muestran EXACTOS y con tu sí sigue solo ==")
             setenv("JARVIS_CLAUDE_NIEGA", "npm run dev", 1)
-            r = await decir("dile a claude que levante el servidor y pruebe la pagina")
+            r = await decir("dile a claude que levante el servidor y pruebe la pagina en segundo plano")
             let preguntaGrant = m.chat.last(where: { $0.text.contains("¿Los autoriza") })?.text ?? ""
             check(preguntaGrant.contains("• npm run dev") && preguntaGrant.contains("¿Los autoriza") && m.pendingAuth != nil, "pregunta por el comando exacto: «\(preguntaGrant.suffix(80))»")
             check(r.abierto.filter { $0.hasPrefix("claude:") }.count == 1, "mientras no autorizas no arranca otra vez")
@@ -261,7 +261,7 @@ enum ProyectosTest {
         if env["JARVIS_CLAUDE_REAL"] != nil {
             print("\n== Claude Code DE VERDAD (gasta un poco de tu uso; carpeta de mentira) ==")
             let antes = m.chat.count
-            r = await decir("dile a claude que lea package.json y diga en una frase qué scripts tiene. No cambies nada")
+            r = await decir("dile a claude que lea package.json y diga en una frase qué scripts tiene. No cambies nada en segundo plano")
             print("   Jarvis: \(r.texto)")
             for _ in 0..<900 where !m.chat.dropFirst(antes).contains(where: { $0.text.contains("Claude terminó") || $0.text.contains("no pudo terminar") || $0.text.contains("no respondió") }) {
                 try? await Task.sleep(nanoseconds: 200_000_000)
@@ -273,6 +273,20 @@ enum ProyectosTest {
             check(ClaudeRunner.shared.awaitingReply == "Fingest" && ClaudeRunner.shared.savedSession("Fingest") != nil,
                   "quedó esperando tu respuesta y guardó la conversación para retomarla")
         }
+
+        print("\n== «Dile a Cloud Code…» (como lo dicta tu voz): Claude Code se abre en Warp a la vista, con tu encargo ==")
+        r = await decir("necesito que le digas a Cloud Code que despliegue el proyecto")
+        print("   Jarvis: \(r.texto)")
+        check(r.abierto.count == 1 && r.abierto[0] == "terminal-comando:claude -- 'Trabajas en el proyecto «Fingest». despliegue el proyecto'",
+              "abre UNA pestaña de Warp con Claude Code y el encargo: \(r.abierto.map { $0.suffix(70) })")
+        check(r.texto.contains("Abrí Claude Code en Warp") && r.texto.contains("puede escribirle directamente"), "dice dónde lo abrió y que puede escribirle")
+        check(!r.abierto.contains { $0.hasPrefix("claude:") } && !r.abierto.contains { $0.contains("npm run dev") }, "no levanta servidores ni corre Claude escondido")
+        r = await decir("dile a claude que revise el login en el backend")
+        check(r.abierto.count == 1 && r.abierto[0].contains("revise el login"), "con «en el backend» lo abre en esa carpeta: \(r.abierto.map { $0.prefix(30) })")
+        RoutineConfig.abiertoEnPruebas = []
+        m.input = "dile a claude que revise el login en los dos"; m.sendMessage(byVoice: false)
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        check(RoutineConfig.abiertoEnPruebas.filter { $0.hasPrefix("terminal-comando:claude") }.count == 2, "con «los dos» abre Claude en las dos carpetas: \(RoutineConfig.abiertoEnPruebas.count)")
 
         print("\n== Abrir apps y dar comandos: se muestra, esperas tu sí, y solo entonces se hace ==")
         r = await decir("abre calculadora")

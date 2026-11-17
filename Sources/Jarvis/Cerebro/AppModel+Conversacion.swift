@@ -210,7 +210,9 @@ extension AppModel {
         case .runProject(let project):
             say(runProject(project, mentionedLocal: ProjectTalk.mentionsLocal(q)))    // Warp + el comando de cada carpeta; nada de enlaces ni de Claude
         case .tellClaude(let project, let instruction):
-            say(tellClaude(project, instruction: instruction, byVoice: byVoice))
+            // Lo normal: Claude Code se abre en Warp a la vista (lo ves y le escribes). «En segundo plano»: corre sin abrir nada.
+            say(ProjectTalk.wantsBackground(q) ? tellClaude(project, instruction: instruction, byVoice: byVoice)
+                                               : tellClaudeVisible(project, instruction: instruction, said: q, byVoice: byVoice))
         case .claudeStatus:
             say(claudeStatus())
         case .claudeStop:
