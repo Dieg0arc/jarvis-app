@@ -138,7 +138,9 @@ public struct ProjectBook: Codable, Equatable, Sendable {
         public var archivos: [String]
         public var local: String?
         public var protocolo = false
-        public var count: Int { links.count + terminales.count + archivos.count + (local == nil ? 0 : 1) + (protocolo ? 1 : 0) }
+        /// Terminales que ya existían SIN comandos y ahora traen (p. ej. el backend que ahora abre Claude): se actualizan, no se duplican.
+        public var upgrades: [Terminal] = []
+        public var count: Int { links.count + terminales.count + archivos.count + (local == nil ? 0 : 1) + (protocolo ? 1 : 0) + upgrades.count }
         public var isEmpty: Bool { count == 0 }
     }
 
@@ -246,9 +248,16 @@ public struct ProjectBook: Codable, Equatable, Sendable {
         let links = draft.urls.filter { Self.isValidURL($0) && !haveLinks.contains($0) && seenLinks.insert($0).inserted }
 
         var terminales: [Terminal] = []
+        var upgrades: [Terminal] = []
         for t in draft.terminales where Self.isValidTerminal(t) {
-            let dup = (existing?.terminales ?? []).contains { Self.sameTerminal($0, t) } || terminales.contains { Self.sameTerminal($0, t) }
-            if !dup { terminales.append(t) }
+            let have = existing?.terminales ?? []
+            if have.contains(where: { Self.sameTerminal($0, t) }) || terminales.contains(where: { Self.sameTerminal($0, t) }) || upgrades.contains(where: { Self.sameTerminal($0, t) }) { continue }
+            // La misma carpeta y nombre, antes sin comandos: se completa en vez de duplicar la terminal.
+            if !t.comandos.isEmpty, have.contains(where: { $0.carpeta == t.carpeta && $0.nombre == t.nombre && $0.comandos.isEmpty }) {
+                upgrades.append(t)
+            } else {
+                terminales.append(t)
+            }
         }
 
         let haveFiles = Set(existing?.archivos ?? [])
@@ -258,7 +267,7 @@ public struct ProjectBook: Codable, Equatable, Sendable {
         var local: String?
         if let l = draft.local, Self.isValidLocal(l), l != existing?.local { local = l }
         return Additions(links: links, terminales: terminales, archivos: archivos, local: local,
-                         protocolo: draft.protocolo && existing?.protocolo != true)
+                         protocolo: draft.protocolo && existing?.protocolo != true, upgrades: upgrades)
     }
 
     /// Guarda el borrador: crea el proyecto o le suma lo nuevo (sin repetir ni pasar de los máximos). Nunca borra.
@@ -275,13 +284,16 @@ public struct ProjectBook: Codable, Equatable, Sendable {
             let l = Array(add.links.prefix(max(0, Self.maxLinks - p.enlaces.count)))
             let t = Array(add.terminales.prefix(max(0, Self.maxTerminals - p.terminales.count)))
             let f = Array(add.archivos.prefix(max(0, Self.maxFiles - p.archivos.count)))
-            let added = l.count + t.count + f.count + (add.local == nil ? 0 : 1) + (add.protocolo ? 1 : 0)
+            let added = l.count + t.count + f.count + (add.local == nil ? 0 : 1) + (add.protocolo ? 1 : 0) + add.upgrades.count
             guard added > 0 else { return .full }
             p.enlaces += l
             p.terminales += t
             p.archivos += f
             if let loc = add.local { p.local = loc }
             if add.protocolo { p.protocolo = true }
+            for u in add.upgrades {
+                if let k = p.terminales.firstIndex(where: { $0.carpeta == u.carpeta && $0.nombre == u.nombre && $0.comandos.isEmpty }) { p.terminales[k].comandos = u.comandos }
+            }
             proyectos[i] = p
             return .updated(added: added)
         }
@@ -847,6 +859,7 @@ public enum ProjectTalk {
         }
         if !a.archivos.isEmpty { parts.append(plural(a.archivos.count, "archivo", "archivos")) }
         if let l = a.local { parts.append("la dirección \(display(l))") }
+        if !a.upgrades.isEmpty { parts.append("Claude Code en \(a.upgrades.map(\.nombre).joined(separator: ", "))") }
         if a.protocolo { parts.append("su protocolo de inicio (sincronizo con GitHub y levanto todo en orden)") }
         guard parts.count > 1 else { return parts.first ?? "nada" }
         return parts.dropLast().joined(separator: ", ") + " y " + parts.last!

@@ -405,3 +405,23 @@ struct ProtocoloInicioTests {
         #expect(ProjectBook.decode(json)?.proyectos[0].protocolo == nil)
     }
 }
+
+@Suite("Actualizar un proyecto ya guardado con el protocolo")
+struct ActualizarConProtocoloTests {
+    @Test("el backend guardado sin comandos pasa a abrir Claude, sin duplicar la terminal")
+    func sinDuplicar() {
+        let f = "/Users/d/Gestion/Proyecto/Fingest-Front/frontend_fingest/", b = "/Users/d/Gestion/"
+        var book = ProjectBook(proyectos: [Proyecto(nombre: "Fingest", terminales: [
+            Terminal(nombre: "Gestion", carpeta: b), Terminal(nombre: "front", carpeta: f, comandos: ["claude"]),
+            Terminal(nombre: "front servidor", carpeta: f, comandos: ["npm run dev"])])])
+        let draft = ProjectDraft(name: "Fingest", terminales: [
+            Terminal(nombre: "Gestion", carpeta: b, comandos: ["claude"]), Terminal(nombre: "front", carpeta: f, comandos: ["claude"]),
+            Terminal(nombre: "front servidor", carpeta: f, comandos: ["npm run dev"])], protocolo: true)
+        let q = ProjectTalk.confirmQuestion(draft, book: book)
+        #expect(q.contains("Claude Code en Gestion") && q.contains("protocolo de inicio") && !q.contains("3 terminales"))
+        #expect(book.learn(draft) == .updated(added: 2))
+        #expect(book.proyectos[0].terminales.count == 3)
+        #expect(book.proyectos[0].terminales[0].comandos == ["claude"] && book.proyectos[0].protocolo == true)
+        #expect(book.learn(draft) == .unchanged)                       // repetirlo no cambia nada
+    }
+}
