@@ -1,30 +1,5 @@
 import Foundation
 
-// MARK: - ¿Es una orden o es charla? (lo decide el modelo, no una lista de palabras)
-
-public enum RouterPrompt {
-    public static let system = """
-    Clasificas mensajes para un asistente de tareas. Decide si el usuario le PIDE a la app crear, completar, \
-    cambiar o reprogramar una tarea (orden), o si solo conversa, saluda o pregunta (charla).
-    Responde ÚNICAMENTE con JSON: {"intent":"orden"} o {"intent":"charla"}.
-    Ejemplos:
-    necesito que me agregues una tarea para dentro de cinco minutos que se llame presupuestos -> {"intent":"orden"}
-    deberías poner Claude para mañana -> {"intent":"orden"}
-    ya hice lo de inglés -> {"intent":"orden"}
-    me haces una tarea para el lunes que diga estudiar -> {"intent":"orden"}
-    hola cómo estás -> {"intent":"charla"}
-    cuál es mi tarea más urgente -> {"intent":"charla"}
-    qué opinas de organizar mejor el día -> {"intent":"charla"}
-    gracias -> {"intent":"charla"}
-    """
-
-    public static func isOrder(_ reply: String) -> Bool {
-        guard let obj = ActionParser.extractJSON(reply),
-              let v = (obj["intent"] as? String)?.lowercased() else { return false }
-        return v.hasPrefix("orden")
-    }
-}
-
 // MARK: - Instrucciones para el modelo (modo orden)
 
 public enum ActionPrompt {

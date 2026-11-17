@@ -94,12 +94,6 @@ struct PromptsTests {
         let s = ActionPrompt.build(now: fecha(2026, 11, 15), tasks: t, writable: ["Personal"])
         #expect(s.contains("[SOLO LECTURA]"))
     }
-
-    @Test("reconoce si el modelo clasificó como orden") func router() {
-        #expect(RouterPrompt.isOrder(#"{"intent":"orden"}"#))
-        #expect(!RouterPrompt.isOrder(#"{"intent":"charla"}"#))
-        #expect(!RouterPrompt.isOrder("hola"))
-    }
 }
 
 @Suite("Mensajes de error")

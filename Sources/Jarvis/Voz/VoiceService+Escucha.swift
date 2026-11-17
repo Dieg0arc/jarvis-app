@@ -18,7 +18,12 @@ extension VoiceService {
         let req = SFSpeechAudioBufferRecognitionRequest()
         req.shouldReportPartialResults = true
         req.requiresOnDeviceRecognition = true
-        req.contextualStrings = ["Jarvis"]
+        // Pistas para el dictado local: «Jarvis», tus proyectos y alias, tus materias y tus apps (`DictationVocabulary`).
+        let book = ProjectsFile.load()
+        req.contextualStrings = DictationVocabulary.contextual(
+            projects: book?.proyectos.map(\.nombre) ?? [],
+            aliases: book?.proyectos.flatMap(\.alias) ?? [],
+            subjects: LifeFile.load()?.subjects ?? [])
         segmentID += 1
         let id = segmentID
         segmentStart = Date()

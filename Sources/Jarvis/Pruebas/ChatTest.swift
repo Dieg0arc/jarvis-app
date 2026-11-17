@@ -175,26 +175,6 @@ enum ChatTest {
         for model in env.split(separator: ",").map({ String($0) }) {
             jarvis.modelOverride = model
             print("\n== Modelo \(model) ==")
-            // ¿Orden o charla? lo decide el modelo.
-            let routes: [(String, Bool)] = [
-                ("necesito que me agregues una tarea que se llame presupuestos", true),
-                ("deberías poner proyecto ingles para mañana", true),
-                ("me haces una tarea para el lunes que diga estudiar", true),
-                ("quiero que apuntes llamar al banco", true),
-                ("ya hice lo de debate", true),
-                ("hola cómo estás", false),
-                ("gracias jarvis", false),
-                ("qué opinas de levantarme más temprano", false),
-                ("cuál es mi tarea más urgente", false),
-                ("explícame cómo priorizar", false),
-            ]
-            var routed = 0
-            for (phrase, want) in routes {
-                let r = (try? await jarvis.chat(phrase, history: [], system: RouterPrompt.system, json: true)) ?? ""
-                let got = Intent.isCommand(phrase) || (!Intent.isQuestion(phrase) && RouterPrompt.isOrder(r))
-                if got == want { routed += 1 } else { print("  ✗ ruta «\(phrase)» -> \(got ? "orden" : "charla")") }
-            }
-            print("  ¿orden o charla?: \(routed)/\(routes.count)")
             var passed = 0
             var total = 0.0
             let repeats = Int(ProcessInfo.processInfo.environment["JARVIS_TEST_REPEAT"] ?? "1") ?? 1
