@@ -18,6 +18,15 @@ extension AppModel {
         return ProjectTalk.confirmQuestion(draft, book: book)
     }
 
+    /// Lo pediste explícito («guarda esto como…»): se guarda ya, sin volver a preguntar, y se cuenta qué quedó.
+    func saveProjectNow(_ draft: ProjectDraft) -> String {
+        guard let book = ProjectsFile.load() else { return Self.unreadable }
+        guard ProjectBook.isValidName(draft.name) else { return "No entendí el nombre del proyecto, señor." }
+        if book.additions(for: draft).isEmpty { return ProjectTalk.nothingNew(draft) }
+        let missing = draft.notFound.isEmpty ? "" : " No encontré: \(draft.notFound.joined(separator: "; "))."
+        return saveProject(draft) + missing
+    }
+
     /// Dijiste «sí»: se guarda (o se suma lo nuevo). Nunca borra ni reemplaza lo que ya había.
     func saveProject(_ draft: ProjectDraft) -> String {
         guard var book = ProjectsFile.load() else { return Self.unreadable }

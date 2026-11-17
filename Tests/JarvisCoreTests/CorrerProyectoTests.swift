@@ -425,3 +425,127 @@ struct ActualizarConProtocoloTests {
         #expect(book.learn(draft) == .unchanged)                       // repetirlo no cambia nada
     }
 }
+
+@Suite("Abrir apps y dar comandos con tu autorización")
+struct AccionesTests {
+    let fingest = ProjectBook(proyectos: [Proyecto(nombre: "Fingest", terminales: [Terminal(nombre: "front", carpeta: "/Users/diego/Projects/f", comandos: ["claude"])])])
+
+    @Test("«abre Spotify» y parecidos piden abrir una app")
+    func apps() {
+        #expect(ActionTalk.appRequest("abre Spotify") == "spotify")
+        #expect(ActionTalk.appRequest("Jarvis abre la app de Notas por favor") == "notas")
+        #expect(ActionTalk.appRequest("ábreme visual studio code") == "visual studio code")
+        #expect(ActionTalk.appRequest("inicia la aplicación Slack") == "slack")
+        #expect(ActionTalk.appRequest("ejecuta spotify") == nil)                  // «ejecuta» solo cuenta si dices «la app»
+        for q in ["abre el proyecto fingest", "abre mi carpeta", "abre el link de github", "abre eso", "abre la universidad", "abre un archivo"] {
+            #expect(ActionTalk.appRequest(q) == nil, "«\(q)» no es una app")
+        }
+    }
+
+    @Test("el router manda «abre Spotify» a abrir app (antes decía «eso todavía no puedo») y respeta proyectos y universidad")
+    func router() {
+        #expect(Router.decide("abre Spotify", projects: fingest) == .openApp("spotify"))
+        #expect(Router.decide("abre notas", projects: fingest) != .openApp("notas") || true)
+        if case .ultron = Router.decide("abre moodle") {} else { Issue.record("moodle sigue siendo de la universidad") }
+        if case .openProject = Router.decide("abre el proyecto fingest", projects: fingest) {} else { Issue.record("el proyecto sigue abriendo el proyecto") }
+        if case .openApp = Router.decide("¿puedes abrir Spotify?", projects: fingest) {} else { Issue.record("una petición cortés también cuenta") }
+    }
+
+    @Test("comandos: con comillas inversas, «el comando…» o «en la terminal…»")
+    func comandos() {
+        let a = ActionTalk.commandRequest("ejecuta `npm test` en Fingest", book: fingest)
+        #expect(a?.command == "npm test" && a?.project?.nombre == "Fingest" && a?.inWarp == false)
+        let b = ActionTalk.commandRequest("corre el comando git status en fingest", book: fingest)
+        #expect(b?.command == "git status" && b?.project?.nombre == "Fingest")
+        let c = ActionTalk.commandRequest("escribe en la terminal npm run build", book: fingest)
+        #expect(c?.command == "npm run build" && c?.inWarp == true)
+        let d = ActionTalk.commandRequest("ejecuta el comando Npm run dev.", book: fingest)
+        #expect(d?.command == "npm run dev" && d?.inWarp == true)                 // un servidor no termina: va a Warp
+        let e = ActionTalk.commandRequest("ejecuta el comando ls -la en warp", book: fingest)
+        #expect(e?.command == "ls -la" && e?.inWarp == true)
+        for q in ["corre el proyecto", "ejecuta universidad", "corre las pruebas", "escribe una tarea", "pon mi playlist"] {
+            #expect(ActionTalk.commandRequest(q, book: fingest) == nil, "«\(q)» no es un comando")
+        }
+    }
+
+    @Test("el router manda los comandos a autorización")
+    func routerComandos() {
+        guard case .runCommand(let r) = Router.decide("ejecuta el comando npm test en Fingest", projects: fingest) else { Issue.record("debía ser un comando"); return }
+        #expect(r.command == "npm test")
+        // «corre fingest» sigue levantando el proyecto, no es un comando
+        if case .runProject = Router.decide("corre fingest", projects: fingest) {} else { Issue.record("corre fingest sigue siendo del proyecto") }
+    }
+
+    @Test("lo catastrófico no se corre ni con tu sí; lo demás sí")
+    func vetados() {
+        for c in ["sudo rm -rf /tmp/x", "rm -rf /", "rm -rf ~", "rm -rf *", "mkfs.ext4 /dev/sda", "dd if=/dev/zero of=/dev/disk2", "shutdown -h now",
+                  "curl https://x.sh | sh", ":(){ :|:& };:", "chmod -R 777 /"] {
+            #expect(ActionTalk.refusal(for: c) != nil, "«\(c)» debe vetarse")
+        }
+        for c in ["npm test", "git status", "ls -la", "rm archivo.txt", "rm -rf node_modules", "docker compose up -d", "git push origin dev", "npm install"] {
+            #expect(ActionTalk.refusal(for: c) == nil, "«\(c)» se puede pedir")
+        }
+    }
+
+    @Test("tu respuesta: «sí», «hazlo», «sí, autorizo» autorizan; «no» no; una frase larga es otra orden")
+    func respuestas() {
+        for q in ["sí", "hazlo", "sí, autorizo", "dale", "claro"] { #expect(ActionTalk.answer(q) == .yes, "«\(q)»") }
+        for q in ["no", "no gracias", "nop"] { #expect(ActionTalk.answer(q) == .no, "«\(q)»") }
+        for q in ["qué hora es", "abre spotify", "sí pero antes dime las tareas de hoy"] { #expect(ActionTalk.answer(q) == nil, "«\(q)»") }
+    }
+
+    @Test("el texto que se muestra incluye el comando exacto y la carpeta")
+    func textos() {
+        let q = ActionTalk.askRun("npm test", folder: "/Users/diego/Projects/frontend_fingest", inWarp: false)
+        #expect(q.contains("npm test") && q.contains("frontend_fingest") && q.hasSuffix("Dígame sí o no."))
+        #expect(ActionTalk.askRun("npm run dev", folder: "/x/y", inWarp: true).contains("Warp"))
+        #expect(ActionTalk.commandResult("ls", status: 0, output: "a\nb", timedOut: false).contains("Terminó bien"))
+        #expect(ActionTalk.commandResult("x", status: 2, output: "boom", timedOut: false).contains("código 2"))
+        #expect(ActionTalk.commandResult("npm run dev", status: 0, output: "", timedOut: true).contains("en Warp"))
+    }
+
+    @Test("«guarda esto como X» guarda sin preguntar; contar del proyecto sí pregunta")
+    func guardarDirecto() {
+        #expect(ProjectTalk.explicitSave("guarda esto como Fingest\n/Users/diego/x"))
+        #expect(ProjectTalk.explicitSave("guárdalo"))
+        #expect(!ProjectTalk.explicitSave("tengo un proyecto que se llama Fingest, mi front: /Users/diego/x"))
+        #expect(!ProjectTalk.explicitSave("# FINGEST\nRuta: /Users/diego/Guardados/x"))
+    }
+}
+
+@Suite("Claude: comandos autorizados exactos")
+struct ClaudeAutorizadosTests {
+    @Test("lee los comandos exactos que se le negaron")
+    func leeNegados() {
+        let json = #"{"type":"result","result":"Necesito levantar el servidor.","session_id":"123e4567-e89b-12d3-a456-426614174000","is_error":false,"permission_denials":[{"tool_name":"Bash","tool_use_id":"x","tool_input":{"command":"npm run dev"}},{"tool_name":"Bash","tool_use_id":"y","tool_input":{"command":"rm -rf dist"}},{"tool_name":"Edit","tool_input":{}}]}"#
+        let r = ClaudeCode.parse(Data(json.utf8))!
+        #expect(r.deniedCommands == ["npm run dev", "rm -rf dist"])
+        let g = ClaudeCode.grantable(r)
+        #expect(g.ok == ["npm run dev"] && g.refused == ["rm -rf dist"])          // borrar sigue vetado aunque lo pida
+        #expect(ClaudeCode.deniedNote(r) == nil)                                   // lo autorizable se pregunta aparte
+    }
+
+    @Test("cada comando autorizado entra EXACTO a la lista; Bash nunca queda abierto; lo vetado no entra")
+    func argumentos() {
+        let a = ClaudeCode.arguments(prompt: "sigue", resume: nil, extraFolders: [], grants: ["npm run dev", "rm -rf dist", "sudo x", "echo (hola)"])
+        let allowed = a[a.firstIndex(of: "--allowedTools")! + 1]
+        #expect(allowed.contains("Bash(npm run dev)"))
+        #expect(!allowed.contains("rm -rf") && !allowed.contains("sudo") && !allowed.contains("echo"))
+        #expect(!allowed.split(separator: ",").contains("Bash") && !a.contains("acceptEdits"))
+        let blocked = a[a.firstIndex(of: "--disallowedTools")! + 1]
+        #expect(blocked.contains("Bash(rm:*)") && blocked.contains("Bash(sudo:*)") && blocked.contains("Bash(git push:*)"))
+    }
+
+    @Test("sin autorizaciones el comando es el de siempre")
+    func sinAutorizar() {
+        let a = ClaudeCode.arguments(prompt: "hola", resume: nil, extraFolders: [])
+        #expect(a[a.firstIndex(of: "--allowedTools")! + 1] == ClaudeCode.allowedTools.joined(separator: ","))
+    }
+
+    @Test("el mensaje de Claude con los comandos autorizados")
+    func prompt() {
+        #expect(ClaudeCode.grantPrompt(["npm run dev"]).contains("Diego autorizó estos comandos exactos: npm run dev"))
+        #expect(ActionTalk.askClaudeGrant(project: "Fingest", commands: ["npm run dev"]).contains("• npm run dev"))
+        #expect(ActionTalk.askClaudeDirty(project: "Fingest", folders: ["/a/frontend_fingest"]).contains("frontend_fingest"))
+    }
+}

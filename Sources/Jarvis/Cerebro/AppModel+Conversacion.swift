@@ -79,6 +79,9 @@ extension AppModel {
         voice.stopSpeaking()
         chat.append(ChatMessage(role: .user, text: q))
 
+        // Si Jarvis te pidió autorización (abrir una app, correr un comando, seguir con Claude…), tu «sí» o «no» es la respuesta.
+        if handleAuthorization(q, say: say) { return }
+
         // Si el protocolo se detuvo y preguntó «¿levanto igual?», tu «sí» o «no» es la respuesta. Otra cosa: la pregunta se olvida.
         if let pending = pendingProtocol {
             pendingProtocol = nil
@@ -156,7 +159,7 @@ extension AppModel {
         if case .news = route { opensSomething = true }
         if case .newsAsk = route { opensSomething = true }      // «novedades del gym» no es «¿qué me toca en el gym?»
         switch route {                                          // tus proyectos tampoco son preguntas de la libreta
-        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
+        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .runCommand, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
         default: break
         }
         if !opensSomething, let book = liveLife, let a = LifeAnswers.answer(q, now: now, book: book) {
@@ -196,7 +199,8 @@ extension AppModel {
             awaitingNewsKind = true
             say(News.whichOne)
         case .teachProject(let draft):
-            say(askToSaveProject(draft))               // pregunta «¿lo guardo?»; no escribe nada hasta tu «sí»
+            // «Guarda esto como Fingest» es una orden: se guarda y se cuenta. Si solo le cuentas del proyecto, pregunta antes de escribir.
+            say(ProjectTalk.explicitSave(q) ? saveProjectNow(draft) : askToSaveProject(draft))
         case .openProject(let project):
             // Con protocolo de inicio: Claude Code → GitHub → servidores → página → informe. Sin él, abre todo de una vez.
             say(project.protocolo == true ? startProtocol(project, goal: q)
@@ -213,6 +217,10 @@ extension AppModel {
             say(claudeStop())
         case .askProjectName:
             say(ProjectTalk.askName)
+        case .openApp(let name):
+            say(offerOpenApp(name))
+        case .runCommand(let req):
+            say(offerCommand(req))
         case .projectsInfo(let text):
             say(text)
         case .gluedPaths:

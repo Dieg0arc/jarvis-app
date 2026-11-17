@@ -496,6 +496,12 @@ public enum ProjectTalk {
         return takeName(tokens, from: j)
     }
 
+    /// «Guarda esto como Fingest», «guárdalo»: lo pediste explícito, así que se guarda sin volver a preguntar.
+    public static func explicitSave(_ text: String) -> Bool {
+        let w = Set(ProjectBook.words(spokenPart(text)))
+        return !w.isDisjoint(with: ["guarda", "guardalo", "guardala", "guardar", "guardame", "registra", "registralo", "memoriza", "memorizalo", "agregalo", "anadelo"])
+    }
+
     /// Pegó rutas o una dirección local y habló de «el proyecto», pero no hay nombre que entender (y no es de uno que ya conozca).
     public static func givesDataWithoutName(_ text: String) -> Bool {
         let text = text.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "`", with: "")

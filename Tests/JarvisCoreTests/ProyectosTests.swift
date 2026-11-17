@@ -357,7 +357,6 @@ struct ClaudeCodeTests {
             #expect(a.suffix(2).first == "--")
         }
         #expect(!ClaudeCode.replyPrompt("sí").contains("AUTORIZA"))
-        #expect(ClaudeCode.noAuthorizationText.contains("Ya no hay autorización"))
     }
 
     @Test("árbol sucio: cualquier cambio sin guardar bloquea el encargo, un árbol limpio no")
@@ -367,7 +366,7 @@ struct ClaudeCodeTests {
         for linea in [" M src/app.ts\n", "?? nuevo.txt\n", "D  viejo.ts\n", "A  otro.ts\n M x\n"] {
             #expect(ClaudeCode.hasUncommittedChanges(porcelain: linea), "«\(linea)»")
         }
-        let texto = ClaudeCode.dirtyRefusal(project: "Fingest", folders: ["/Users/d/Gestion/frontend_fingest", "/Users/d/Gestion/softure_fingest"])
+        let texto = ActionTalk.askClaudeDirty(project: "Fingest", folders: ["/Users/d/Gestion/frontend_fingest", "/Users/d/Gestion/softure_fingest"])
         #expect(texto.contains("Fingest") && texto.contains("frontend_fingest") && texto.contains("softure_fingest") && texto.contains("commit"))
         #expect(!texto.contains("/Users/d"), "solo el nombre de la carpeta, no la ruta completa")
     }

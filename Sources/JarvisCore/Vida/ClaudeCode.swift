@@ -18,8 +18,9 @@ public enum ClaudeCode {
         "Bash(rm:*)", "Bash(rmdir:*)", "Bash(sudo:*)", "Bash(git push:*)", "Bash(git commit:*)", "Bash(git reset:*)",
         "Bash(git checkout:*)", "Bash(git clean:*)", "Bash(git rebase:*)", "Bash(git stash:*)",
     ]
-    // CONTENCIÓN INTERINA (WP0.1b, 16-nov-2026): ya no existe el «sí, autorizo» que abría `Bash` libre. Los permisos de Claude
-    // son SIEMPRE los de arriba. Se retira al cerrar el WP1.5b (escalada por tarjeta con comando exacto y sandbox).
+    // AUTORIZACIÓN (17-nov-2026, orden de Diego: «dele permisos siempre y cuando YO autorice»): `Bash` NUNCA queda abierto. Cuando a Claude
+    // se le niega un comando, Jarvis te lo muestra EXACTO y solo con tu sí se agrega ESE comando (y ningún otro) a esa ejecución.
+    // Lo de `blockedTools` (borrar, sudo, commit/push…) sigue bloqueado aunque lo autorices.
     public static let maxBudgetUSD = 3
     /// Una conversación con Claude se retoma si es de hace menos de esto.
     public static let sessionLifetime: TimeInterval = 3 * 3600
@@ -27,14 +28,31 @@ public enum ClaudeCode {
     /// Los argumentos de `claude`. `resume` retoma la conversación anterior; `extraFolders` son otras carpetas del proyecto
     /// (el back, la carpeta de la materia…) que Claude puede leer y editar además de la carpeta de trabajo.
     /// Nunca lleva `Bash` abierto ni `acceptEdits`: no hay forma de ampliar los permisos desde fuera.
-    public static func arguments(prompt: String, resume: String?, extraFolders: [String]) -> [String] {
+    public static func arguments(prompt: String, resume: String?, extraFolders: [String], grants: [String] = []) -> [String] {
+        let granted = grants.filter(isGrantable).map { "Bash(\($0))" }       // cada comando autorizado, EXACTO (no «:*»)
         var a = ["-p", "--output-format", "json", "--permission-mode", "default",
-                 "--allowedTools", allowedTools.joined(separator: ","),
+                 "--allowedTools", (allowedTools + granted).joined(separator: ","),
                  "--disallowedTools", blockedTools.joined(separator: ","),
                  "--max-budget-usd", String(maxBudgetUSD)]
         if let resume, isValidSession(resume) { a += ["--resume", resume] }
         for f in extraFolders where ProjectBook.isValidPath(f) { a += ["--add-dir", f] }
         return a + ["--", prompt]
+    }
+
+    /// Un comando que se puede autorizar: una línea, sin paréntesis ni comodines (romperían la regla), y que no sea de lo vetado.
+    public static func isGrantable(_ cmd: String) -> Bool {
+        guard ActionTalk.isCommandLike(cmd), cmd.count <= 200, !cmd.contains("("), !cmd.contains(")"), !cmd.contains("*"),
+              !cmd.contains(","), ActionTalk.refusal(for: cmd) == nil else { return false }
+        let c = cmd.lowercased()
+        return !blockedTools.contains { b in
+            let prefix = b.replacingOccurrences(of: "Bash(", with: "").replacingOccurrences(of: ":*)", with: "")
+            return c == prefix || c.hasPrefix(prefix + " ")
+        }
+    }
+
+    /// Lo que se le dice a Claude después de autorizar comandos: sigue con lo que hacía y puede usarlos.
+    public static func grantPrompt(_ commands: [String]) -> String {
+        "Diego autorizó estos comandos exactos: \(commands.joined(separator: " ; ")). Continúa con lo que estabas haciendo y úsalos. \(rules)"
     }
 
     /// Un identificador de conversación de Claude es un UUID: nada más se acepta.
@@ -63,14 +81,10 @@ public enum ClaudeCode {
         !porcelain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// Por qué Jarvis no le encarga nada a Claude ahora (y qué hacer).
-    public static func dirtyRefusal(project: String, folders: [String]) -> String {
-        let names = folders.map { URL(fileURLWithPath: $0).lastPathComponent }.joined(separator: ", ")
-        return "No le encargo nada a Claude en «\(project)» todavía, señor: hay cambios sin guardar en git (\(names)) y Claude podría pisarlos. Guárdelos (commit) y me lo repite; así todo lo que Claude toque se puede deshacer."
+    /// Los comandos que Claude necesita y que Jarvis SÍ puede autorizar (y los que no).
+    public static func grantable(_ r: Result) -> (ok: [String], refused: [String]) {
+        (r.deniedCommands.filter(isGrantable), r.deniedCommands.filter { !isGrantable($0) })
     }
-
-    /// Cuando dices «sí, autorizo»: ya no abre nada.
-    public static let noAuthorizationText = "Ya no hay autorización que dar, señor: por seguridad Claude solo usa su lista segura (leer, editar y correr pruebas). Si necesita un comando fuera de ella, córralo usted en la terminal."
 
     // MARK: Lo que contesta
 
@@ -81,8 +95,12 @@ public enum ClaudeCode {
         /// Herramientas que se le negaron (por ejemplo «Bash» si quiso borrar algo).
         public let denied: [String]
         public let costUSD: Double?
+        /// Los comandos EXACTOS de `Bash` que se le negaron (hasta 5), para pedirte autorización.
+        public let deniedCommands: [String]
 
-        public init(text: String, session: String? = nil, failed: Bool = false, denied: [String] = [], costUSD: Double? = nil) {
+        public init(text: String, session: String? = nil, failed: Bool = false, denied: [String] = [], costUSD: Double? = nil,
+                    deniedCommands: [String] = []) {
+            self.deniedCommands = deniedCommands
             self.text = text
             self.session = session
             self.failed = failed
@@ -100,8 +118,15 @@ public enum ClaudeCode {
         let denials = (obj["permission_denials"] as? [[String: Any]] ?? []).compactMap { $0["tool_name"] as? String }
         var seen = Set<String>()
         let unique = denials.filter { seen.insert($0).inserted }
+        var cmds: [String] = []
+        for d in obj["permission_denials"] as? [[String: Any]] ?? [] where d["tool_name"] as? String == "Bash" {
+            if let c = (d["tool_input"] as? [String: Any])?["command"] as? String {
+                let one = c.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !one.isEmpty, !cmds.contains(one), cmds.count < 5 { cmds.append(one) }
+            }
+        }
         return Result(text: text, session: session, failed: obj["is_error"] as? Bool ?? false,
-                      denied: unique, costUSD: obj["total_cost_usd"] as? Double)
+                      denied: unique, costUSD: obj["total_cost_usd"] as? Double, deniedCommands: cmds)
     }
 
     // MARK: Lo que Jarvis cuenta
@@ -128,7 +153,10 @@ public enum ClaudeCode {
 
     /// Lo que se agrega al chat cuando a Claude se le negó algo (por ejemplo, borrar).
     public static func deniedNote(_ r: Result) -> String? {
-        r.denied.isEmpty ? nil : "A Claude le negué usar comandos (\(r.denied.joined(separator: ", "))) que no están en su lista segura, y por ahora no puedo habilitárselos. Si hacen falta (servidor, Docker…), córralos usted en la terminal."
+        guard !r.denied.isEmpty else { return nil }
+        // Si hay comandos exactos que se pueden autorizar, Jarvis los pregunta aparte (ver `ActionTalk.askClaudeGrant`).
+        if !grantable(r).ok.isEmpty { return nil }
+        return "A Claude le negué usar comandos (\(r.denied.joined(separator: ", "))) que están vetados (borrar, administrador, commit o push), señor. Esos no los habilito ni con su permiso: córralos usted en la terminal."
     }
 
     static func sentences(_ s: String) -> [String] {

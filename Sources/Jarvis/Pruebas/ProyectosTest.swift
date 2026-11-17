@@ -215,16 +215,32 @@ enum ProyectosTest {
             try? Data("cambio".utf8).write(to: sucio)
             r = await decir("dile a claude que haga un testeo del modulo cdt")
             print("   Jarvis: \(r.texto)")
-            check(r.abierto.isEmpty && r.texto.contains("cambios sin guardar") && r.texto.contains("frontend_fingest"), "con un archivo sin guardar NO se lo encarga a Claude y dice cuál carpeta")
-            check(!r.texto.contains(ProjectLauncher.home), "el rechazo no muestra la ruta completa")
-            try? fm.removeItem(at: sucio)
+            check(r.abierto.isEmpty && r.texto.contains("cambios sin guardar") && r.texto.contains("frontend_fingest") && r.texto.contains("¿Lo autoriza"),
+                  "con un archivo sin guardar PREGUNTA (no lo rechaza): «¿lo autoriza igual?» y dice cuál carpeta")
+            check(!r.texto.contains(ProjectLauncher.home), "la pregunta no muestra la ruta completa")
+            r = await decir("no")
+            check(r.abierto.isEmpty && r.texto.contains("No lo hago"), "«no» → no se lo encarga a Claude")
             r = await decir("dile a claude que haga un testeo del modulo cdt")
-            check(r.abierto.count == 1 && r.abierto[0].hasPrefix("claude:Fingest:"), "con el árbol limpio SÍ se lo encarga: \(r.abierto.map { $0.prefix(40) })")
+            r = await decir("sí")
+            check(r.abierto.count == 1 && r.abierto[0].hasPrefix("claude:Fingest:"), "con tu «sí» SÍ se lo encarga y sigue solo, sin más preguntas: \(r.abierto.map { $0.prefix(40) })")
+            try? fm.removeItem(at: sucio)
+            ClaudeRunner.shared.awaitingReply = nil
+
+            print("\n== Comandos que a Claude se le niegan: se muestran EXACTOS y con tu sí sigue solo ==")
+            setenv("JARVIS_CLAUDE_NIEGA", "npm run dev", 1)
+            r = await decir("dile a claude que levante el servidor y pruebe la pagina")
+            let preguntaGrant = m.chat.last(where: { $0.text.contains("¿Los autoriza") })?.text ?? ""
+            check(preguntaGrant.contains("• npm run dev") && preguntaGrant.contains("¿Los autoriza") && m.pendingAuth != nil, "pregunta por el comando exacto: «\(preguntaGrant.suffix(80))»")
+            check(r.abierto.filter { $0.hasPrefix("claude:") }.count == 1, "mientras no autorizas no arranca otra vez")
+            r = await decir("sí, autorizo")
+            check(r.abierto.contains { $0.contains("autorizados:npm run dev") && $0.contains("Diego autorizó estos comandos exactos") }, "con tu «sí» Claude sigue con ESE comando exacto: \(r.abierto.map { $0.suffix(60) })")
+            unsetenv("JARVIS_CLAUDE_NIEGA")
+            ClaudeRunner.shared.awaitingReply = "Fingest"
+            ClaudeRunner.shared.awaitingSince = Date()
             ClaudeRunner.shared.lastDenied = true
             r = await decir("sí, autorizo")
             print("   Jarvis: \(r.texto)")
-            check(r.abierto.isEmpty && r.texto.contains("Ya no hay autorización"), "«sí, autorizo» no le manda nada a Claude ni cambia permisos")
-            check(ClaudeRunner.shared.awaitingReply == "Fingest", "Claude sigue esperando tu respuesta de verdad")
+            check(r.abierto.isEmpty && r.texto.contains("No tengo nada pendiente"), "«sí, autorizo» sin nada pendiente no le manda nada a Claude")
             ClaudeRunner.shared.lastDenied = false
             ClaudeRunner.shared.awaitingReply = nil
         }
@@ -243,6 +259,39 @@ enum ProyectosTest {
                   "Claude corrió de verdad, leyó package.json y Jarvis contó el resultado")
             check(ClaudeRunner.shared.awaitingReply == "Fingest" && ClaudeRunner.shared.savedSession("Fingest") != nil,
                   "quedó esperando tu respuesta y guardó la conversación para retomarla")
+        }
+
+        print("\n== Abrir apps y dar comandos: se muestra, esperas tu sí, y solo entonces se hace ==")
+        r = await decir("abre calculadora")
+        print("   Jarvis: \(r.texto)")
+        check(r.texto.hasPrefix("¿Abro «") && r.abierto.isEmpty && m.pendingAuth != nil, "pregunta antes de abrir la app y NO la abre todavía")
+        r = await decir("sí")
+        check(r.abierto.count == 1 && r.abierto[0].hasPrefix("app:") && r.texto.contains("Abrí"), "con el «sí» la abre: \(r.abierto)")
+        r = await decir("abre zzqqxx")
+        check(r.texto.contains("No encontré una app"), "si no existe lo dice: «\(r.texto)»")
+        r = await decir("ejecuta el comando echo hola en Fingest")
+        print("   Jarvis: \(r.texto)")
+        check(r.texto.contains("echo hola") && r.texto.contains("¿Lo autoriza") && r.abierto.isEmpty, "muestra el comando exacto y no lo corre todavía")
+        r = await decir("no")
+        check(r.texto.contains("No lo hago") && r.abierto.isEmpty && m.pendingAuth == nil, "«no» → no corre nada")
+        r = await decir("ejecuta el comando echo hola en Fingest")
+        r = await decir("hazlo")
+        check(r.abierto == ["comando:echo hola"], "«hazlo» → lo corre (simulado): \(r.abierto)")
+        r = await decir("ejecuta el comando sudo ls")
+        check(r.texto.contains("No ejecuto ese comando") && m.pendingAuth == nil, "lo peligroso no se pide ni con permiso: «\(r.texto.prefix(60))»")
+        r = await decir("ejecuta el comando ls en warp")
+        r = await decir("qué hora es")
+        check(m.pendingAuth == nil && r.abierto.isEmpty, "si dices otra cosa, la pregunta se olvida y se atiende lo nuevo")
+        let real = await CommandRunner.run("echo hola; echo error >&2; exit 3", folder: ProjectLauncher.home)
+        check(real.status == 3 && real.output.contains("hola") && real.output.contains("error") && !real.timedOut, "comando REAL: devuelve código 3 y la salida (\(real.output.replacingOccurrences(of: "\n", with: " ")))")
+        let lento = await CommandRunner.run("sleep 5", folder: ProjectLauncher.home, timeout: 1)
+        check(lento.timedOut, "comando REAL que tarda demasiado: se corta y lo dice")
+        r = await decir("guarda esto como Directo\n\(front.path)")
+        check(r.texto.contains("Guardado") && m.pendingProject == nil, "«guarda esto como…» guarda SIN preguntar: «\(r.texto.prefix(50))»")
+        libroDirecto: do {
+            var b = ProjectsFile.load() ?? ProjectBook()
+            b.proyectos.removeAll { $0.nombre == "Directo" }
+            _ = ProjectsFile.save(b)
         }
 
         print("\n== Protocolo de inicio de verdad: GitHub de mentira (repositorio local), sincronizar, detenerse, servidores, informe ==")

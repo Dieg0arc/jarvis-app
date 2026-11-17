@@ -83,13 +83,16 @@ final class ClaudeRunner {
     enum Start { case started, alreadyRunning, notInstalled, noFolder, failed }
 
     /// Lanza el encargo y vuelve ya; cuando Claude termina llama `done` (resultado, y si fue porque lo detuviste).
-    func start(project: Proyecto, prompt: String, done: @escaping @MainActor (ClaudeCode.Result?, Bool) -> Void) -> Start {
+    func start(project: Proyecto, prompt: String, grants: [String] = [], done: @escaping @MainActor (ClaudeCode.Result?, Bool) -> Void) -> Start {
         guard jobs[project.nombre] == nil else { return .alreadyRunning }
         guard let folders = ProjectLauncher.claudeFolders(of: project) else { return .noFolder }
         // En las pruebas (JARVIS_SIN_ABRIR) no corre Claude de verdad, salvo que se pida con JARVIS_CLAUDE_REAL=1.
         if ProjectLauncher.simulated && ProcessInfo.processInfo.environment["JARVIS_CLAUDE_REAL"] == nil {
-            RoutineConfig.abiertoEnPruebas.append("claude:\(project.nombre):\(prompt)")
-            done(ClaudeCode.Result(text: "(simulado) Claude revisó el módulo y todo está bien."), false)
+            RoutineConfig.abiertoEnPruebas.append("claude:\(project.nombre):\(prompt)" + (grants.isEmpty ? "" : "|autorizados:\(grants.joined(separator: ";"))"))
+            // JARVIS_CLAUDE_NIEGA="npm run dev": simula que a Claude se le negó ese comando (para probar la autorización).
+            let negado = ProcessInfo.processInfo.environment["JARVIS_CLAUDE_NIEGA"].flatMap { grants.isEmpty ? $0 : nil }
+            done(ClaudeCode.Result(text: "(simulado) Claude revisó el módulo y todo está bien.", denied: negado == nil ? [] : ["Bash"],
+                                   deniedCommands: negado.map { [$0] } ?? []), false)
             return .started
         }
         guard let binary = Self.binary else { return .notInstalled }
@@ -97,7 +100,7 @@ final class ClaudeRunner {
         let job = Job()
         let p = job.process
         p.executableURL = binary
-        p.arguments = ClaudeCode.arguments(prompt: prompt, resume: savedSession(project.nombre), extraFolders: folders.extra)
+        p.arguments = ClaudeCode.arguments(prompt: prompt, resume: savedSession(project.nombre), extraFolders: folders.extra, grants: grants)
         p.currentDirectoryURL = URL(fileURLWithPath: folders.work)
         var env = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path

@@ -15,18 +15,19 @@ App nativa de Mac (SwiftUI, SwiftPM): asistente personal **Jarvis** con tareas (
 - Equipo: MacBook Air M4, 16 GB, macOS 26.7.1 (uso personal; ADR-018). Compila solo con Command Line Tools (sin Xcode).
 
 ## Comandos
-- Pruebas: `./tools/test.sh` (**227** deben pasar).
+- Pruebas: `./tools/test.sh` (**239** deben pasar).
 - Conversación real de punta a punta: `JARVIS_SELFTEST=conversacion JARVIS_SIN_ABRIR=1 .build/debug/Jarvis` (con `JARVIS_FAKE_NOW="17:45"` simula la hora). Proyectos y Claude: `JARVIS_SELFTEST=proyectos JARVIS_SIN_ABRIR=1 JARVIS_PROYECTOS_DIR=<carpeta vacía>`.
 - Instalar: `./install.sh` (**cierra Jarvis y no siempre lo reabre**: después `open ~/Applications/Jarvis.app`; firma con «Jarvis Local»; si falta: `./tools/crear-firma.sh`).
 
 ## Reglas que no se rompen
 - **Nada se escribe en Recordatorios sin el clic de Diego en la tarjeta.** Solo en las listas de `writable_lists.txt`. **Borrar nunca.** Una pregunta nunca crea una tarea.
-- Jarvis solo abre destinos de la lista cerrada `RoutineLink` con enlaces de `routine.json` (https o `spotify:`).
+- La rutina y la universidad solo abren destinos de la lista cerrada `RoutineLink` con enlaces de `routine.json` (https o `spotify:`).
+- **Abrir apps y dar comandos (17-nov-2026):** «abre <app>» y «ejecuta el comando …» se MUESTRAN exactos y se hacen SOLO con el «sí» de Diego (dicho o escrito; vence a los 5 min; otra frase la cancela). Jamás se ejecuta algo sin ese sí. Se vetan, ni con permiso, `sudo`, borrar disco/carpeta personal, formatear, escribir en discos, apagar y `curl|sh` (`ActionTalk.refusal`). Los servidores van a una pestaña de Warp; el resto corre en segundo plano con límite de 2 min y se cuenta el resultado.
 - **Nunca `pkill -f` por nombre.** Cerrar el Jarvis de Diego solo por PID exacto (`pgrep -x Jarvis`) o con `./install.sh`. Probar copias con `open -n` desde otra ruta.
 - Las pantallas suelen estar bloqueadas: no se puede ver la GUI ni pulsar permisos. Los permisos los concede Diego.
 - Datos personales: privados. Lo único que sale a internet es la voz de Álvaro (edge-tts, autorizado por Diego) y la lectura de páginas públicas de noticias.
-- **Proyectos** (`proyectos.json`): Jarvis solo lo escribe cuando Diego enseña un proyecto y contesta «sí»; solo crea o suma. Terminales de Warp con comandos de la lista cerrada `ProjectBook.allowedCommands`; lo dicho en voz o chat nunca se ejecuta como comando.
-- **Jarvis delega en Claude Code** («dile a Claude que…»): `claude -p` en segundo plano, SIN shell, lista segura (leer, editar, correr pruebas) y `rm`, `sudo`, `git commit/push/reset/checkout/clean/rebase/stash` bloqueados; tope 3 USD y 25 min. **Nunca `--permission-mode acceptEdits`.** **Contención interina (WP0.1b): no existe «sí, autorizo», nunca `Bash` libre, y no se delega si el proyecto tiene cambios sin guardar.** Se retira al cerrar WP1.5b.
+- **Proyectos** (`proyectos.json`): Jarvis solo lo escribe cuando Diego enseña un proyecto y contesta «sí» (o lo ordena explícito: «guarda esto como X»); solo crea o suma. Terminales de Warp con comandos de la lista cerrada `ProjectBook.allowedCommands`; lo dicho en voz o chat nunca se ejecuta como comando.
+- **Jarvis delega en Claude Code** («dile a Claude que…»): `claude -p` en segundo plano, SIN shell, lista segura (leer, editar, correr pruebas) y `rm`, `sudo`, `git commit/push/reset/checkout/clean/rebase/stash` bloqueados SIEMPRE (ni con permiso); tope 3 USD y 25 min. **Nunca `--permission-mode acceptEdits` ni `Bash` abierto.** **Autorización (17-nov-2026, orden de Diego «dele permisos siempre y cuando YO autorice»):** si un encargo nuevo cae en un proyecto con cambios sin guardar, Jarvis pregunta UNA vez («¿lo autoriza igual?»); si a Claude se le niega un comando, Jarvis lo muestra EXACTO y, con el «sí» de Diego, ese comando exacto (y ningún otro) entra a esa ejecución. Los encargos que llegan mientras Claude trabaja quedan en fila, no se pierden.
 - **Protocolo de inicio de un proyecto:** Jarvis (no Claude) corre `git fetch` y, solo con el árbol limpio y sin ramas separadas, `merge --ff-only`; nunca `reset/checkout/stash/push` ni un `pull` con fusión; ante cualquier riesgo se detiene y pregunta. Los comandos de Warp siguen siendo la lista cerrada.
 - Ultron (`~/jarvis`) no se enciende solo. **No correr Ultron y Jarvis a la vez** (pelean por el micrófono).
 - Un hook (GateGuard) pide exponer hechos antes de crear/editar archivos y antes de comandos destructivos (`rm -rf` vigilado; evítalo).

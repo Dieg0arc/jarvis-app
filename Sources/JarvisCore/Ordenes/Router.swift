@@ -41,6 +41,10 @@ public enum Router {
         case runProject(Proyecto?)
         /// «¿Qué proyectos tienes?» / «¿tienes uno llamado Fingest?»: responde el código con lo guardado (texto ya armado).
         case projectsInfo(String)
+        /// «Abre Spotify»: una app de este Mac. Se pregunta antes de abrirla.
+        case openApp(String)
+        /// «Ejecuta el comando npm test en Fingest»: se muestra tal cual y se corre solo con tu sí.
+        case runCommand(CommandRequest)
         /// Pegó rutas o enlaces hablando de «el proyecto», pero no dijo cómo se llama: se lo pregunta (no adivina un nombre).
         case askProjectName
         /// Varias rutas pegadas en una sola línea (se perdieron los saltos de línea): pide mandarlas una por línea.
@@ -102,7 +106,7 @@ public enum Router {
     private static let musicWords = ["playlist", "musica", "cancion", "canciones", "spotify", "volumen"]
 
     public static let cantDoMessage =
-        "Eso todavía no puedo hacerlo, señor. Puedo manejar sus tareas, contarle su día, reproducir su playlist, abrir su universidad (Moodle, Q10 y GitHub), abrir sus proyectos, escribirle una instrucción a Claude Code en un proyecto y contarle novedades de IA o del gym."
+        "Eso todavía no puedo hacerlo, señor. Puedo manejar sus tareas, contarle su día, reproducir su playlist, abrir su universidad (Moodle, Q10 y GitHub), abrir sus proyectos, abrir apps y correr comandos (siempre con su permiso), escribirle una instrucción a Claude Code en un proyecto y contarle novedades de IA o del gym."
 
     // MARK: Decidir
 
@@ -161,6 +165,9 @@ public enum Router {
         // 3b) «Dile a Claude que haga un testeo del módulo CDT»: Claude Code lo hace en tu proyecto y Jarvis te cuenta
         if let order = ProjectTalk.claudeOrder(text, book: projects) { return .tellClaude(order.project, order.instruction) }
 
+        // 3c) «Ejecuta el comando X» / «ejecuta `X` en Fingest» / «escribe en la terminal X»: un comando que TÚ dictas; se muestra y se corre con tu sí.
+        if !isQuestion || isPolite, let cmd = ActionTalk.commandRequest(text, book: projects) { return .runCommand(cmd) }
+
         // 4) Completar o editar una tarea que ya existe
         if !isQuestion || isPolite {
             if has(t, orderPhrases) { return .taskOrder }
@@ -193,6 +200,9 @@ public enum Router {
         if !isQuestion, !isPolite, has(t, obligation), !has(t, ["tarea", "pendiente"]) {
             return .askToNote(noteText(text))
         }
+
+        // 5b) «Abre Spotify» / «abre la app Notas»: una app de este Mac (si no hay una así, la app lo dice). Va DESPUÉS de proyectos y universidad.
+        if !isQuestion || isPolite, let app = ActionTalk.appRequest(text) { return .openApp(app) }
 
         // 6) Algo que Jarvis todavía no hace («abre Spotify», «envía un correo», «pausa la música»)
         let ignored: Set<String> = ["por", "favor", "jarvis", "puedes", "podrias", "podria", "me", "ayudas", "quiero", "que", "necesito"]

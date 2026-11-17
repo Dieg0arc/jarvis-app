@@ -36,6 +36,10 @@ final class AppModel: ObservableObject {
     /// El protocolo de inicio de un proyecto está en marcha (Claude Code → GitHub → servidores → página) o espera tu permiso.
     var protocolRunning = false
     var pendingProtocol: PendingProtocol?
+    /// Una app o un comando esperando tu «sí» (ver AppModel+Autorizacion.swift).
+    var pendingAuth: PendingAuthorization?
+    /// Encargos para Claude que llegaron mientras trabajaba: se le pasan uno por uno cuando termina (no se pierden).
+    var claudeQueue: [String: [String]] = [:]
     /// La rutina hablada (tu día, «¿con qué comenzamos?», novedades) ya se hizo desde que abriste la app.
     var spokenDayDone = false
     /// Tu libreta personal: cobros, clases, gimnasio (ver AppModel+Vida.swift). Nil si no hay vida.json.

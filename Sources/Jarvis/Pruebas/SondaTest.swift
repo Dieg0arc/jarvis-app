@@ -93,7 +93,7 @@ enum SondaTest {
         check(r.texto == "Entendido, señor." && r.abierto.isEmpty && !m.awaitingNewsKind, "contestas «no» → «\(r.texto)»")
 
         print("\n== Lo que no puede: «no puedo hacer eso» ==")
-        for f in ["abre spotify", "envía un correo a juan", "pausa la música"] {
+        for f in ["busca restaurantes cerca", "envía un correo a juan", "pausa la música"] {
             r = await decir(f)
             check(r.texto.contains("todavía no puedo") && r.tarjeta == nil && r.abierto.isEmpty, "«\(f)» → «\(r.texto.prefix(60))…»")
         }
@@ -198,6 +198,8 @@ enum SondaTest {
             case .tellClaude(let p, let i): print("   → CLAUDE CODE hace el encargo en «\(p?.nombre ?? "el último proyecto")»: «\(i.prefix(120))»")
             case .claudeStatus: print("   → pregunta cómo va Claude")
             case .claudeStop: print("   → cancela a Claude")
+            case .openApp(let n): print("   → pregunta si abre la app «\(n)» (la abre solo con tu sí)")
+            case .runCommand(let c): print("   → muestra el comando «\(c.command)» y espera tu sí (\(c.inWarp ? "en Warp" : "en segundo plano"))")
             case .projectsInfo(let t): print("   → dice qué proyectos tiene guardados: «\(t.prefix(100))»")
             case .askProjectName: print("   → pegó rutas sin decir el nombre: pregunta cómo se llama el proyecto")
             case .gluedPaths: print("   → rutas pegadas en una línea: pide mandarlas una por línea")

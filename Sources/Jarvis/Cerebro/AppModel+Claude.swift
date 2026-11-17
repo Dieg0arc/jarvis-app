@@ -18,25 +18,36 @@ extension AppModel {
     }
 
     /// Le encarga algo a Claude (`reply` = es tu respuesta a lo que Claude contó) y devuelve lo que Jarvis dice ahora.
-    func tellClaude(_ named: Proyecto?, instruction: String, reply: Bool = false, byVoice: Bool = false) -> String {
+    /// `force` = ya autorizaste seguir aunque haya cambios sin guardar.
+    func tellClaude(_ named: Proyecto?, instruction: String, reply: Bool = false, byVoice: Bool = false, force: Bool = false) -> String {
         guard ProjectsFile.load() != nil else { return Self.unreadable }
         guard let project = claudeProject(named) else {
             return "¿En qué proyecto, señor? Dígame, por ejemplo: «dile a Claude en Fingest que \(instruction.prefix(40))…»."
         }
         let runner = ClaudeRunner.shared
-        if runner.isRunning(project.nombre) {
-            return "Claude sigue trabajando en «\(project.nombre)», señor; lleva \(runner.minutes(project.nombre)) min. Le aviso cuando termine."
-        }
         guard let clean = ProjectTalk.cleanPrompt(instruction) else { return "No entendí qué le digo a Claude, señor." }
-        // WP0.1b: un encargo NUEVO no se delega si el proyecto tiene cambios sin guardar (Claude podría pisarlos). Las respuestas
-        // dentro de una conversación ya abierta sí pasan: los cambios sin guardar son los que el propio Claude acaba de hacer.
-        if !reply, let folders = ProjectLauncher.claudeFolders(of: project) {
+        // Si Claude ya está trabajando, el encargo NO se pierde: queda en fila y se le pasa en cuanto termine.
+        if runner.isRunning(project.nombre) {
+            claudeQueue[project.nombre, default: []].append(clean)
+            return "Claude sigue trabajando en «\(project.nombre)», señor (lleva \(runner.minutes(project.nombre)) min). Anoté su encargo y se lo paso en cuanto termine; hay \(claudeQueue[project.nombre]!.count) en espera."
+        }
+        // Un encargo NUEVO sobre un proyecto con cambios sin guardar: Claude podría pisarlos. Se pregunta UNA vez; con tu sí sigue solo.
+        // Las respuestas dentro de una conversación ya abierta pasan directo: esos cambios son los que Claude acaba de hacer.
+        if !reply, !force, let folders = ProjectLauncher.claudeFolders(of: project) {
             let dirty = ClaudeRunner.dirtyFolders([folders.work] + folders.extra)
-            if !dirty.isEmpty { return ClaudeCode.dirtyRefusal(project: project.nombre, folders: dirty) }
+            if !dirty.isEmpty {
+                return ask(.claudeDirty(project: project.nombre, instruction: instruction), question: ActionTalk.askClaudeDirty(project: project.nombre, folders: dirty))
+            }
         }
         let prompt = reply ? ClaudeCode.replyPrompt(clean) : ClaudeCode.firstPrompt(project: project.nombre, request: clean)
+        return startClaude(project, prompt: prompt, grants: [], byVoice: byVoice)
+    }
+
+    /// Arranca a Claude (con los comandos que autorizaste, si los hay) y cuenta cómo salió el arranque.
+    private func startClaude(_ project: Proyecto, prompt: String, grants: [String], byVoice: Bool) -> String {
+        let runner = ClaudeRunner.shared
         runner.awaitingReply = nil
-        let started = runner.start(project: project, prompt: prompt) { [weak self] result, stopped in
+        let started = runner.start(project: project, prompt: prompt, grants: grants) { [weak self] result, stopped in
             self?.claudeFinished(project.nombre, result, stopped: stopped, byVoice: byVoice)
         }
         switch started {
@@ -54,6 +65,13 @@ extension AppModel {
         }
     }
 
+    /// Autorizaste los comandos que a Claude se le negaron: sigue en la MISMA conversación con ESOS comandos exactos (y ningún otro).
+    func authorizeClaude(_ name: String, commands: [String]) -> String {
+        guard let project = ProjectsFile.load()?.proyectos.first(where: { $0.nombre == name }) else { return "No encuentro el proyecto «\(name)», señor." }
+        if ClaudeRunner.shared.isRunning(name) { return "Claude sigue trabajando en «\(name)», señor." }
+        return "Autorizado, señor. " + startClaude(project, prompt: ClaudeCode.grantPrompt(commands), grants: commands, byVoice: voice.active)
+    }
+
     /// Claude terminó: se cuenta en el chat y, si estás hablando con Jarvis, por voz. Queda esperando tu respuesta.
     private func claudeFinished(_ project: String, _ result: ClaudeCode.Result?, stopped: Bool, byVoice: Bool) {
         if stopped { return }                       // ya se dijo «lo detuve»
@@ -62,7 +80,11 @@ extension AppModel {
             return
         }
         chat.append(ChatMessage(role: .assistant, text: ClaudeCode.chatText(project: project, result)))
-        if let note = ClaudeCode.deniedNote(result) { chat.append(ChatMessage(role: .assistant, text: note)) }
+        // Comandos que a Claude se le negaron y que SÍ se pueden autorizar: se muestran exactos y con tu sí sigue solo.
+        let grant = ClaudeCode.grantable(result).ok
+        if !grant.isEmpty {
+            chat.append(ChatMessage(role: .assistant, text: ask(.claudeGrant(project: project, commands: grant), question: ActionTalk.askClaudeGrant(project: project, commands: grant))))
+        } else if let note = ClaudeCode.deniedNote(result) { chat.append(ChatMessage(role: .assistant, text: note)) }
         ClaudeRunner.shared.lastDenied = !result.denied.isEmpty
         if !result.failed {
             ClaudeRunner.shared.awaitingReply = project
@@ -70,7 +92,15 @@ extension AppModel {
         }
         if byVoice || voice.active {
             voice.replyByVoice = false
-            voice.say([.text(ClaudeCode.spoken(project: project, result))])
+            voice.say([.text(grant.isEmpty ? ClaudeCode.spoken(project: project, result)
+                                           : "Señor, Claude necesita su autorización para correr: \(grant.joined(separator: ", ")). ¿Se la doy?")])
+        }
+        // Un encargo que llegó mientras trabajaba: se sigue con él sin que tenga que repetirlo (salvo que espere tu autorización).
+        if grant.isEmpty, !result.failed, var queue = claudeQueue[project], !queue.isEmpty {
+            let next = queue.removeFirst()
+            claudeQueue[project] = queue.isEmpty ? nil : queue
+            chat.append(ChatMessage(role: .assistant, text: "Sigo con su siguiente encargo para Claude, señor."))
+            chat.append(ChatMessage(role: .assistant, text: tellClaude(ProjectsFile.load()?.proyectos.first { $0.nombre == project }, instruction: next, reply: true, byVoice: byVoice)))
         }
     }
 
@@ -85,9 +115,9 @@ extension AppModel {
             return false
         }
         let project = ProjectsFile.load()?.proyectos.first { $0.nombre == name }
-        // «Sí, autorizo» ya NO cambia permisos (contención interina, WP0.1b): solo se explica. Claude queda esperando.
+        // «Sí, autorizo» sin nada pendiente: los comandos que Claude necesita los pregunta Jarvis (uno por uno, exactos).
         if runner.lastDenied && ProjectTalk.grantsPermission(q) {
-            say(ClaudeCode.noAuthorizationText)
+            say("No tengo nada pendiente por autorizar, señor. Si Claude necesita un comando fuera de su lista, se lo pregunto yo con el comando exacto.")
             return true
         }
         switch yesNoAnswer(q) {

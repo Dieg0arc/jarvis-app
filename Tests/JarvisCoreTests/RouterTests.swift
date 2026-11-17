@@ -102,10 +102,13 @@ struct RouterTests {
 
     @Test("dice claro que no puede, en vez de inventar una tarea")
     func noPuede() {
-        for q in ["abre spotify", "envía un correo a juan", "busca restaurantes cerca", "pausa la música", "sube el volumen",
-                  "agrega esta canción a mi playlist", "¿puedes abrir el correo?", "llama a mi mamá"] {
+        for q in ["envía un correo a juan", "busca restaurantes cerca", "pausa la música", "sube el volumen",
+                  "agrega esta canción a mi playlist", "llama a mi mamá"] {
             #expect(ruta(q) == .cantDo, "«\(q)»")
         }
+        // Abrir una app SÍ se puede (con su permiso): antes era «eso todavía no puedo».
+        #expect(ruta("abre spotify") == .openApp("spotify"))
+        #expect(ruta("¿puedes abrir el correo?") == .openApp("correo"))
         #expect(Router.cantDoMessage.contains("todavía no puedo"))
     }
 
