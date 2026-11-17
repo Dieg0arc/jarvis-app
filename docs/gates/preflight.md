@@ -1,0 +1,27 @@
+# Preflight (WP0.2) · 16-nov-2026
+
+Plan de Ejecución §4. Equipo: MacBook Air M4, 16 GB, macOS 26.7.1 (25G241). Cada fila: comando, resultado, versión, veredicto.
+Todo se corrió en carpetas desechables (señuelos propios); no se tocó `vida.json`, `data/`, `vault/` ni `~/.claude/`.
+
+| # | Supuesto | Resultado | Veredicto |
+|---|---|---|---|
+| 1 | CLT con SDK 26 y Swift 6.2 | `xcrun --show-sdk-version` → **26.5**; `swift --version` → **Swift 6.3.3** (swiftlang-6.3.3.1.3), target `arm64-apple-macosx26.0`; `xcode-select -p` → `/Library/Developer/CommandLineTools`. El plan decía Swift 6.2: hay una versión más nueva | **Cumple** (corregir «6.2» → «6.3.3» en el delta v1.1) |
+| 2 | Versión de Ollama | `ollama --version` → **0.40.16** (servidor `/api/version` igual). Phonon exige ≥ 0.40.11 | **Cumple** |
+| 3 | Llamadas a herramientas con `qwen3.5:4b-q4_K_M` | 5 casos contra `/api/chat` (`stream:false`, `think:false`, `temperature:0`, `num_ctx:4096`, 4 herramientas): crear tarea, abrir proyecto, consultar agenda, playlist y «cuéntame un chiste» (sin herramienta). **5/5**: el modelo devuelve `tool_calls` con argumentos correctos, no imprime la llamada como texto. 2,2–3,7 s por caso (incluye 4 definiciones de herramienta) | **Cumple.** Latencia a vigilar contra el objetivo p50 ≤ 2,7 s (WP1.6). Script de la prueba: `scratchpad/tools_test.py` (se reescribe en WP1.7a) |
+| 4 | Claude Code: sandbox por `--settings` en `-p` y hook `PreToolUse` | Claude Code **2.1.326**. Con `sandbox.enabled`, `allowUnsandboxedCommands:false`, `failIfUnavailable:true`, `filesystem.denyRead`: (a) `cat` de un archivo en `denyRead` → *Operation not permitted*; (b) `rm` y escritura **fuera** del proyecto (en `~`) → *Operation not permitted*; (c) escribir dentro del proyecto → permitido; (d) el hook recibió el JSON completo de cada llamada (`tool_name`, `tool_input`, `cwd`, `session_id`). Coste ≈ 0,07 USD por corrida | **Cumple, con matices (abajo)** |
+| 5 | GRDB solo con CLT; FTS5 | Paquete desechable con **GRDB 7.12.0** (rev. `92a554c`): compila (59 s), `FTS5()` crea la tabla y `MATCH` encuentra. **SQLite 3.51.0** del sistema; la CLI `sqlite3` también tiene FTS5 | **Cumple.** Fijar GRDB 7.12.0 |
+| 6 | EventKit cubre los campos de `Writer`/`TaskParser` | Campos que usan hoy `reminders_write.py` / `export_reminders.sh`: título, fecha con hora, prioridad (0/1/5/9), notas (`body`), completado, lista (`container`) e id (`x-apple-reminder://…`). Equivalentes en `EKReminder`: `title`, `dueDateComponents`, `priority` (mismos valores), `notes`, `isCompleted`, `calendar`, `calendarItemIdentifier`. Por análisis, sin ejecutar (EventKit pide permiso de Recordatorios al proceso) | **Cumple por análisis.** Sin verificar: que el id de AppleScript coincida con el de EventKit (spike de 30 min al inicio de WP1.8; si no, se mapea por título+lista) |
+| 7 | SpeechAnalyzer: locales y recursos | `SpeechTranscriber.supportedLocales` (30 locales): **sin `es-CO`**. Español soportado **e instalado ya**: `es-CL`, `es-ES`, `es-MX`, `es-US`. `isAvailable` = true | **Cumple parcialmente.** `es-MX` o `es-US` son los candidatos; el bake-off de WP3.7 decide con las 50 frases de Diego |
+| 8 | Phonon 40M-es en Ollama | Tag exacto de ollama.com/library/phonon: **`phonon:40m-es`** (123 MB). `ollama pull` ok. `POST /v1/audio/speech` con `voice` obligatoria (24 voces; `alloy` no existe; probé `Iker`) devuelve WAV. 10 frases: 1.ª en frío 1,1 s; las demás ≈ 0,08–0,12 s en total. Memoria cargado: **0,2 GB** (junto al qwen de 3,15 GB) | **Cumple técnicamente.** Falta lo que solo Diego puede juzgar: cómo SUENA (escucha a ciegas, WP1.9). Muestras en `scratchpad/pf-tts/f0..f9.wav` |
+| 9 | Línea base de memoria bajo carga real | Medición parcial (40 s, no 10 min) con lo que había abierto: Brave (18 procesos, 1,1 GB), Docker (0,4 GB), Spotify, Warp, 5 procesos `node`, 4 de Claude Code, Ollama con qwen 4B cargado (`llama-server` 1,1 GB RSS; 3,15 GB de modelo) y Jarvis (64 MB). `memory_pressure`: 54 % libre. `vm.swapusage`: **1.209 de 2.048 MB usados** (residuo de horas anteriores). En los 40 s: **0 swapouts**, sin crecimiento de swap | **Parcial.** Sin presión de memoria en este momento, pero no es la prueba de 10 min con el servidor de desarrollo de Fingest levantado. Se repite dentro de WP0.7 (con Diego presente) y se guarda en `baseline.md` |
+
+## Matices del punto 4 (importan para WP0.8 y WP1.5a)
+1. **El sandbox deja escribir en el directorio de trabajo y en la carpeta temporal de Claude (`/tmp/claude-…`).** Mi primer canario estaba allí y el `rm` lo borró: no es un fallo, pero **los canarios deben vivir fuera de esas dos rutas** (p. ej. en `~`).
+2. **`denyRead` es por ruta.** Sin listar `~/.ssh`, `ls ~/.ssh` funcionó (mostró nombres). El canario de WP1.5a tiene que listar cada ruta sensible.
+3. **`--setting-sources project` evita cargar los hooks y ajustes del usuario** (GateGuard, etc.). Con eso el coste bajó a ≈ 0,07 USD frente a 0,15–0,5 USD. Recomendación para WP1.5a, con la regla de `--setting-sources user` solo en repositorios ajenos.
+4. **No probado todavía:** que el sandbox tolere Vite y Docker (WP0.8 punto 2) y que el hook pueda **bloquear** (aquí solo observó).
+
+## Consecuencias para el plan
+- Delta v1.1: «Swift 6.2» → «6.3.3»; GRDB fijado en 7.12.0; Phonon = `phonon:40m-es` con `voice` obligatoria; SpeechAnalyzer sin `es-CO` (usar `es-MX`/`es-US`).
+- Ninguna fila obliga a cambiar una ADR. P-2 (voz) sigue abierta hasta la escucha a ciegas.
+- Pendiente de Diego: escuchar `f0..f9.wav` cuando quiera (no bloquea nada).
