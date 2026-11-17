@@ -60,6 +60,7 @@ extension AppModel {
 
         // QUÉ hacer con la frase lo deciden reglas en código (Router), no el modelo: una tarea solo se crea si lo pides.
         let route = Router.decide(q, hasRecentContext: focus != nil, projects: ProjectsFile.load() ?? ProjectBook(),
+                                  lastProject: UserDefaults.standard.string(forKey: Self.lastProjectKey),
                                   inspect: ProjectLauncher.inspect)
         func say(_ text: String) { chat.append(ChatMessage(role: .assistant, text: text)) }
 
@@ -174,11 +175,11 @@ extension AppModel {
         case .teachProject(let draft):
             say(askToSaveProject(draft))               // pregunta «¿lo guardo?»; no escribe nada hasta tu «sí»
         case .openProject(let project):
-            say(openProject(project))                  // abre solo enlaces https que tú le enseñaste
+            say(openProject(project, mentionedLocal: ProjectTalk.mentionsLocal(q)))   // lo que tú le enseñaste
         case .askProject(let name):
             say(ProjectTalk.unknown(name))
         case .runProject(let project):
-            say(runProject(project))                   // Warp + el comando de cada carpeta; nada de enlaces ni de Claude
+            say(runProject(project, mentionedLocal: ProjectTalk.mentionsLocal(q)))    // Warp + el comando de cada carpeta; nada de enlaces ni de Claude
         case .tellClaude(let project, let instruction):
             say(tellClaude(project, instruction: instruction, byVoice: byVoice))
         case .claudeStatus:

@@ -138,6 +138,35 @@ enum ProyectosTest {
         r = await decir("corre las pruebas del proyecto")
         check(r.abierto.isEmpty, "«corre las pruebas…» NO levanta servidores")
 
+        print("\n== Una dirección local pegada sola: se pregunta, se guarda y después se abre ==")
+        r = await decir("http://localhost:5173/login")
+        print("   Jarvis: \(r.texto)")
+        check(r.texto.contains("Ya conozco «Fingest»") && r.texto.contains("¿Le agrego la dirección localhost:5173/login?"), "entiende que es la página local del último proyecto y pregunta antes de guardar")
+        r = await decir("sí")
+        check(ProjectsFile.load()?.proyectos.first?.local == "http://localhost:5173/login", "con el «sí» la guarda")
+        r = await decir("corre el proyecto")
+        check(r.abierto.contains("local:http://localhost:5173/login"), "y «corre el proyecto» abre ESA página: \(r.abierto)")
+
+        print("\n== Sin página local guardada: la deduce por el servidor (Vite → 5173) y lo dice ==")
+        if var sinLocal = ProjectsFile.load() {
+            sinLocal.proyectos[0].local = nil
+            _ = ProjectsFile.save(sinLocal)
+        }
+        r = await decir("empecemos fingest, levantalo y abre el localhost")
+        print("   Jarvis: \(r.texto)")
+        check(r.abierto.contains("local:http://localhost:5173/"), "abre la página que dedujo (5173): \(r.abierto)")
+        check(r.texto.contains("probé con") && r.texto.contains("localhost:5173"), "avisa que la dedujo y que no la tenía guardada")
+        check(r.abierto.contains("terminal:front servidor") && r.abierto.contains("terminal:back servidor"), "«empecemos… levántalo» abre todo (incluye los servidores)")
+
+        print("\n== «no abriste esto ?» es una queja, no un «no» a la playlist ==")
+        _ = await decir("voy a trabajar en Fingest")
+        r = await decir("no abriste esto ?")
+        print("   Jarvis: \(r.texto)")
+        check(!r.texto.contains("novedades de IA") && r.texto.contains("Abro «Fingest»"), "hace lo pedido en vez de seguir con las novedades")
+        r = await decir("por que no abres eso cuando te lo pido?")
+        check(r.texto.contains("Abro «Fingest»"), "una queja sin nombre usa el último proyecto: «\(r.texto.prefix(60))…»")
+        _ = await decir("no")
+
         if env["JARVIS_CLAUDE_REAL"] == nil {
             print("\n== Jarvis le encarga cosas a Claude Code (simulado: no corre Claude de verdad) ==")
             r = await decir("dile a claude que haga un testeo del modulo cdt por que parece que no esta calculando bien")

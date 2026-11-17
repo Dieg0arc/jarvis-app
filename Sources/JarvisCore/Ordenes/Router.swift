@@ -102,7 +102,7 @@ public enum Router {
 
     // MARK: Decidir
 
-    public static func decide(_ text: String, hasRecentContext: Bool = false, projects: ProjectBook = ProjectBook(),
+    public static func decide(_ text: String, hasRecentContext: Bool = false, projects: ProjectBook = ProjectBook(), lastProject: String? = nil,
                               inspect: PathInspector = { _ in .missing }) -> Route {
         let t = spaced(text)
         let w = words(text)
@@ -139,7 +139,7 @@ public enum Router {
         // Te enseña un proyecto con sus enlaces («tengo un proyecto que se llama X…»). Va ANTES de crear tareas:
         // «agrega este link a X» tiene un verbo de crear, pero no es una tarea.
         if ProjectTalk.hasGluedPaths(text) { return .gluedPaths }      // antes de enseñar: rutas fundidas darían un borrador roto
-        if let draft = ProjectTalk.teach(text, book: projects, inspect: inspect) { return .teachProject(draft) }
+        if let draft = ProjectTalk.teach(text, book: projects, lastProject: lastProject, inspect: inspect) { return .teachProject(draft) }
 
         // 3) Crear una tarea: SOLO si lo pides explícito
         if createCue(t, w) && !isQuestion {
@@ -162,14 +162,18 @@ public enum Router {
         }
 
         // 4-) Una queja con el nombre de un proyecto («¿por qué cuando te digo que trabajemos Fingest no abres eso?»): se hace lo pedido.
-        if isQuestion, ProjectTalk.complainsNotOpening(text), let named = projects.find(in: text) {
+        let lastKnown = lastProject.flatMap { name in projects.proyectos.first { $0.nombre == name } }
+        if ProjectTalk.complainsNotOpening(text), let named = projects.find(in: text) ?? lastKnown {
             return ProjectTalk.complainsNotRunning(text) ? .runProject(named) : .openProject(named)
         }
 
         // 4a) «Corre el proyecto», «despliega Fingest», «levanta el servidor»: Warp + el comando de cada carpeta. Sin Claude.
         if !isQuestion || isPolite {
             let named = projects.find(in: text)
-            if ProjectTalk.wantsToRun(text, projectNamed: named != nil) { return .runProject(named) }
+            // «Empecemos Fingest, levántalo…» es trabajar: se abre todo (incluye los servidores). Solo «corre…» levanta solo los servidores.
+            if ProjectTalk.wantsToRun(text, projectNamed: named != nil), !(named != nil && ProjectTalk.wantsToWork(text) && ProjectTalk.startsWork(text)) {
+                return .runProject(named)
+            }
         }
 
         // 4b) «Voy a trabajar en Fingest»: abre los enlaces del proyecto que le enseñaste. Va DESPUÉS de crear tareas:

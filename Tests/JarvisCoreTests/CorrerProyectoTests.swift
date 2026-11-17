@@ -87,4 +87,46 @@ struct CorrerProyectoTests {
         #expect(s.contains("NUNCA le sugieras decirle a Claude que abra, corra o despliegue"))
         #expect(s.contains("voy a trabajar en") && s.contains("corre <proyecto>"))
     }
+
+    private func rutaUltimo(_ frase: String) -> Router.Route { Router.decide(frase, projects: libro, lastProject: "Fingest") }
+
+    @Test("las frases de la segunda captura: «abra», «levantalo y abre el localhost», quejas sin nombre")
+    func segundaCaptura() {
+        if case .openProject(let p) = rutaUltimo("necesito que abra el proyecto fingest Localhost/1573") { #expect(p.nombre == "Fingest") } else { Issue.record("«que abra el proyecto fingest» no abre") }
+        if case .openProject = rutaUltimo("empecemos fingest, levantalo y abre el localhost") {} else { Issue.record("«empecemos… levantalo» debe abrir todo, no solo correr: \(rutaUltimo("empecemos fingest, levantalo y abre el localhost"))") }
+        if case .openProject(let p) = rutaUltimo("por que no abres eso cuando te lo pido?") { #expect(p.nombre == "Fingest") } else { Issue.record("la queja sin nombre debe usar el último proyecto") }
+        if case .openProject = rutaUltimo("no abriste esto ?") {} else { Issue.record("«no abriste esto ?» es una queja, no un «no»") }
+        if case .runProject = rutaUltimo("despliegalo fingest") {} else { Issue.record("«despliégalo Fingest» debe correr") }
+        // sin proyecto conocido no se inventa nada
+        if case .openProject = Router.decide("por que no abres eso cuando te lo pido?", projects: libro) { Issue.record("sin último proyecto no hay qué abrir") }
+    }
+
+    @Test("una dirección local pegada sola es la página del último proyecto (se pregunta antes de guardar)")
+    func localSuelto() {
+        if case .teachProject(let d) = rutaUltimo("http://localhost:5173/login") {
+            #expect(d.name == "Fingest" && d.local == "http://localhost:5173/login")
+        } else { Issue.record("no entendió la dirección local suelta: \(rutaUltimo("http://localhost:5173/login"))") }
+        if case .teachProject = Router.decide("http://localhost:5173/login", projects: libro) { Issue.record("sin último proyecto no se adivina a cuál pertenece") }
+        #expect(ProjectTalk.localURL(in: "abre localhost:5173/login por favor") == "http://localhost:5173/login")
+        #expect(ProjectTalk.localURL(in: "Localhost/1573") == nil, "sin puerto ni http no es una dirección")
+        #expect(ProjectTalk.localURL(in: "abre el localhost") == nil)
+        #expect(ProjectTalk.localURL(in: "http://localhost:5173/") == "http://localhost:5173/")
+    }
+
+    @Test("sin página local guardada se deduce por el servidor, y un puerto escrito manda")
+    func adivinarLocal() {
+        #expect(ProjectTalk.guessLocal(devScript: "vite") == "http://localhost:5173/")
+        #expect(ProjectTalk.guessLocal(devScript: "vite --port 3001") == "http://localhost:3001/")
+        #expect(ProjectTalk.guessLocal(devScript: "next dev -p 4000") == "http://localhost:4000/")
+        #expect(ProjectTalk.guessLocal(devScript: "next dev") == "http://localhost:3000/")
+        #expect(ProjectTalk.guessLocal(devScript: "ng serve") == "http://localhost:4200/")
+        #expect(ProjectTalk.guessLocal(devScript: "node server.js") == nil)
+        #expect(ProjectBook.isValidLocal(ProjectTalk.guessLocal(devScript: "vite")!))
+    }
+
+    @Test("«no abriste esto ?» NO es un «no»; «sí», «no gracias» y «sí, ponla» sí lo son")
+    func respuestasCortas() {
+        for r in ["sí", "no", "no gracias", "sí, ponla", "claro", "dale", "sí, haz eso", "ahora no", "no, luego"] { #expect(ProjectTalk.isPlainAnswer(r), "«\(r)»") }
+        for r in ["no abriste esto ?", "no abriste esto", "por que no abres eso", "no entiendo", "sí abre el localhost", "empecemos fingest", "¿no?"] { #expect(!ProjectTalk.isPlainAnswer(r), "«\(r)»") }
+    }
 }

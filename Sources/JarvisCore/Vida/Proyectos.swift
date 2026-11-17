@@ -306,11 +306,19 @@ public enum ProjectTalk {
 
     /// La dirección local del servidor que dijiste («http://localhost:5173/»), si la hay.
     public static func localURL(in text: String) -> String? {
-        guard let re = try? NSRegularExpression(pattern: #"https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?(?:/[^\s<>"'\)\]]*)?"#),
-              let m = re.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) else { return nil }
-        var u = (text as NSString).substring(with: m.range)
-        while let last = u.last, ".,;:!?»”".contains(last) { u.removeLast() }
-        return ProjectBook.isValidLocal(u) ? u : nil
+        // Con http(s):// el puerto es opcional; sin él hace falta el puerto («localhost:5173»), para no confundir la palabra «localhost».
+        let patterns = [#"https?://(?:localhost|127\.0\.0\.1)(?::[0-9]{1,5})?(?:/[^\s<>"'\)\]]*)?"#,
+                        #"(?<![\w/])(?:localhost|127\.0\.0\.1):[0-9]{1,5}(?:/[^\s<>"'\)\]]*)?"#]
+        for pattern in patterns {
+            guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+                  let m = re.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) else { continue }
+            var u = (text as NSString).substring(with: m.range)
+            while let last = u.last, ".,;:!?»”".contains(last) { u.removeLast() }
+            if !u.lowercased().hasPrefix("http") { u = "http://" + u }
+            let fixed = u.replacingOccurrences(of: "LOCALHOST", with: "localhost", options: .caseInsensitive)
+            if ProjectBook.isValidLocal(fixed) { return fixed }
+        }
+        return nil
     }
 
     private static let pathPattern = #"(?<![\w/.:])(?:/Users/[^/\s]+|~)/[^\n]*"#
@@ -425,7 +433,7 @@ public enum ProjectTalk {
     /// ¿Me estás enseñando un proyecto? Hace falta algo que guardar (un enlace https, una carpeta o archivo, o una dirección
     /// local) y: o decir «proyecto/materia X», o nombrar uno que ya conozco junto a «link», «carpeta», «archivo»…
     /// (así «anota revisar este link» no se confunde con enseñar). `inspect` dice qué hay en cada ruta.
-    public static func teach(_ text: String, book: ProjectBook, inspect: PathInspector = { _ in .missing }) -> ProjectDraft? {
+    public static func teach(_ text: String, book: ProjectBook, lastProject: String? = nil, inspect: PathInspector = { _ in .missing }) -> ProjectDraft? {
         // Si pegas texto con formato (negritas **así** o `código`), se quita: «**Fingest**» debe leerse «Fingest».
         let text = text.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "`", with: "")
         let links = urls(in: text)
@@ -440,6 +448,10 @@ public enum ProjectTalk {
             name = known.nombre
         } else if let declared = declaredName(spoken) {
             name = titled(declared)
+        } else if let last = lastProject, book.proyectos.contains(where: { $0.nombre == last }),
+                  local != nil, links.isEmpty, refs.isEmpty, ProjectBook.words(spoken).count <= 6 {
+            // Pegaste solo una dirección local («http://localhost:5173/login»): es la del proyecto en el que vas.
+            name = last
         } else {
             return nil
         }
@@ -465,6 +477,8 @@ public enum ProjectTalk {
         " lanza ", " estudiar ", " hacer ", " haciendo ", " avanzar ", " avanzando ", " seguir con ", " continuar ",
         " trabajemos ", " trabajamos ", " trabaja ", " trabajen ", " a trabajar ", " avancemos ", " sigamos ", " continuemos ",
         " retomemos ", " retomar ", " estudiemos ", " repasemos ",
+        " abra ", " abras ", " abran ", " levante ", " levantalo ", " levantala ", " ejecute ", " ejecutes ", " inicie ", " arranque ",
+        " lance ", " prenda ",
     ]
 
     /// ¿Dices que vas a trabajar o abrir algo? (junto a un proyecto que conozco, abre todo lo suyo).
@@ -478,6 +492,12 @@ public enum ProjectTalk {
     public static func complainsNotRunning(_ text: String) -> Bool {
         let t = " " + ProjectBook.words(text).joined(separator: " ") + " "
         return [" no corres ", " no levantas ", " no despliegas ", " no lo corres ", " no lo levantas "].contains(where: { t.contains($0) })
+    }
+
+    /// «Empecemos / trabajemos / vamos con…»: una orden de ponerse a trabajar (no solo de correr un servidor).
+    public static func startsWork(_ text: String) -> Bool {
+        let t = " " + ProjectBook.words(text).joined(separator: " ") + " "
+        return [" empecemos ", " empezar ", " comencemos ", " trabajar ", " trabajemos ", " trabajamos ", " vamos con ", " voy con "].contains(where: { t.contains($0) })
     }
 
     public static func wantsToWork(_ text: String) -> Bool {
@@ -500,7 +520,9 @@ public enum ProjectTalk {
 
     private static let runStrong = [" corre ", " correr ", " corra ", " despliega ", " desplegar ", " levanta ", " levantar ",
                                     " prende ", " prender ", " enciende ", " encender ", " deploy ", " run ",
-                                    " despliegue ", " despliegues ", " corras ", " levantes ", " levante ", " prendas ", " enciendas "]
+                                    " despliegue ", " despliegues ", " corras ", " levantes ", " levante ", " prendas ", " enciendas ",
+                                    " levantalo ", " levantala ", " levantalos ", " correlo ", " correla ", " despliegalo ", " despliegala ",
+                                    " levantarlo ", " correrlo ", " desplegarlo "]
     private static let runWeak = [" ejecuta ", " ejecutar ", " inicia ", " iniciar ", " arranca ", " arrancar ", " lanza ", " lanzar ",
                                   " pon ", " poner ", " activa ", " activar ", " ejecutes ", " inicies ", " arranques ", " lances "]
     private static let runTargets = [" proyecto ", " servidor ", " servidores ", " server ", " front ", " frontend ", " back ", " backend ",
@@ -547,6 +569,52 @@ public enum ProjectTalk {
         known.isEmpty
             ? "No tengo ningún proyecto guardado para correr, señor. Enséñeme uno: «tengo un proyecto que se llama X, mi front: /Users/…»."
             : "¿Cuál proyecto, señor? Conozco: \(known.joined(separator: ", ")). Dígame, por ejemplo: «corre \(known[0])»."
+    }
+
+    /// La página local más probable de un servidor de desarrollo, mirando el texto de su script «dev»
+    /// («vite» → 5173, «next» → 3000, «ng serve» → 4200…). Un puerto escrito en el script manda. nil si no se puede saber.
+    public static func guessLocal(devScript: String) -> String? {
+        let s = devScript.lowercased()
+        if let re = try? NSRegularExpression(pattern: #"(?:--port|-p)[ =]([0-9]{2,5})"#),
+           let m = re.firstMatch(in: s, range: NSRange(location: 0, length: (s as NSString).length)),
+           let r = Range(m.range(at: 1), in: s), let port = Int(s[r]), (1...65535).contains(port) {
+            return "http://localhost:\(port)/"
+        }
+        for (key, port) in [("vite", 5173), ("next", 3000), ("react-scripts", 3000), ("nuxt", 3000), ("ng serve", 4200), ("astro", 4321),
+                            ("webpack", 8080), ("vue-cli-service", 8080)] where s.contains(key) {
+            return "http://localhost:\(port)/"
+        }
+        return nil
+    }
+
+    /// Palabras de una respuesta corta de verdad («sí», «no gracias», «sí, ponla»). Si trae otra palabra («no abriste esto»),
+    /// NO es un sí/no: es otra cosa y sigue su camino.
+    private static let answerWords: Set<String> = [
+        "si", "no", "claro", "dale", "adelante", "vamos", "comencemos", "ok", "okay", "esa", "esta", "sugerida", "perfecto", "nada", "luego",
+        "gracias", "por", "favor", "ponla", "ponlo", "pon", "hazlo", "haz", "eso", "senor", "jarvis", "ya", "mejor", "ahora", "despues", "quiero",
+        "que", "bien", "vale", "listo", "correcto", "supuesto", "seguro", "obvio", "nop", "nope", "sip", "aja", "hagale", "haga", "autorizo",
+        "autoriza", "la", "lo", "playlist", "musica", "novedades", "ia", "gym", "de", "del", "las", "los", "cuentame", "dime", "pues",
+    ]
+    public static func isPlainAnswer(_ text: String) -> Bool {
+        guard !text.contains("?"), !text.contains("¿") else { return false }
+        let w = ProjectBook.words(text)
+        return !w.isEmpty && w.count <= 4 && w.allSatisfy { answerWords.contains($0) }
+    }
+
+    /// ¿Habla de la página local («abre el localhost»)? Sirve para avisar si no la tengo guardada.
+    public static func mentionsLocal(_ text: String) -> Bool {
+        let t = " " + ProjectBook.words(text).joined(separator: " ") + " "
+        return [" localhost ", " local ", " la pagina ", " el sitio ", " el login "].contains(where: { t.contains($0) })
+    }
+
+    public static func localMissing(_ p: Proyecto) -> String {
+        "Todavía no tengo la dirección local de «\(p.nombre)», señor. Pásemela, por ejemplo «http://localhost:5173», y la guardo."
+    }
+
+    public static let terminalsAlreadyOpen = "Sus terminales ya estaban abiertas desde hace un momento: no las dupliqué."
+
+    public static func localGuessed(_ guess: String) -> String {
+        "No tenía su dirección local guardada: probé con \(display(guess)). Si es otra, pásemela y la guardo."
     }
 
     public static func unknownWorkName(_ text: String) -> String? {
@@ -671,7 +739,8 @@ public enum ProjectTalk {
     /// «http://localhost:5173/» → «localhost:5173».
     static func display(_ local: String) -> String {
         guard let u = URL(string: local), let host = u.host else { return local }
-        return u.port.map { "\(host):\($0)" } ?? host
+        let base = u.port.map { "\(host):\($0)" } ?? host
+        return (u.path.isEmpty || u.path == "/") ? base : base + u.path     // «localhost:5173/login»: la ruta también cuenta
     }
 
     /// «¿Lo guardo?» con los datos reales que entendió y lo que no encontró.

@@ -53,6 +53,33 @@ enum ProjectLauncher {
         return ProjectTalk.serverCommand(scripts: Set(scripts.keys), lockfiles: locks)
     }
 
+    /// Cuándo se abrieron las terminales de cada proyecto (para no duplicar servidores si lo pides dos veces seguidas).
+    nonisolated(unsafe) private static var terminalsOpenedAt: [String: Date] = [:]
+    static let doubleOpenWindow: TimeInterval = 180
+
+    static func terminalsOpenedRecently(_ project: String) -> Bool {
+        guard let at = terminalsOpenedAt[project] else { return false }
+        return Date().timeIntervalSince(at) < doubleOpenWindow
+    }
+    static func markTerminalsOpened(_ project: String) { terminalsOpenedAt[project] = Date() }
+
+    /// El texto del script «dev» (o «start») de una carpeta, para deducir en qué puerto va a quedar.
+    static func devScript(in folder: String) -> String? {
+        guard case .folder = inspect(folder),
+              let data = try? Data(contentsOf: URL(fileURLWithPath: folder).appendingPathComponent("package.json")),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let scripts = obj["scripts"] as? [String: Any] else { return nil }
+        return (scripts["dev"] as? String) ?? (scripts["start"] as? String)
+    }
+
+    /// La página local más probable de un proyecto que no la tiene guardada: la del primer servidor cuyo script lo delata.
+    static func guessLocal(for project: Proyecto) -> String? {
+        for t in serverTerminals(of: project) {
+            if let script = devScript(in: t.carpeta), let guess = ProjectTalk.guessLocal(devScript: script) { return guess }
+        }
+        return nil
+    }
+
     /// Una terminal por carpeta que levanta un servidor, con el comando detectado hoy (o el que ya tenía guardado, si no se detecta).
     /// La terminal que solo tiene «claude» no cuenta como servidor.
     static func serverTerminals(of project: Proyecto) -> [Terminal] {

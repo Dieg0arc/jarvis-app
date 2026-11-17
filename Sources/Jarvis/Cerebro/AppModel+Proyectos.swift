@@ -34,20 +34,25 @@ extension AppModel {
     static let lastProjectKey = "lastProject"
 
     /// «Voy a trabajar en Fingest»: abre todo lo del proyecto y cuenta qué abrió.
-    func openProject(_ project: Proyecto) -> String {
+    func openProject(_ project: Proyecto, mentionedLocal: Bool = false) -> String {
         UserDefaults.standard.set(project.nombre, forKey: Self.lastProjectKey)
         let config = RoutineConfig.load()
         let links = config.openLinks(project.enlaces)
-        let terminals = ProjectLauncher.openTerminals(of: project)
+        // Si pides lo mismo dos veces seguidas no se duplican las terminales (dos servidores en el mismo puerto se estorban).
+        let alreadyOpen = !ProjectLauncher.simulated && ProjectLauncher.terminalsOpenedRecently(project.nombre)
+        let terminals = alreadyOpen ? 0 : ProjectLauncher.openTerminals(of: project)
+        if terminals > 0 { ProjectLauncher.markTerminalsOpened(project.nombre) }
         let files = ProjectLauncher.openFiles(project.archivos)
-        if terminals < project.terminales.count || files < project.archivos.count || links < project.enlaces.count {
+        if (!alreadyOpen && terminals < project.terminales.count) || files < project.archivos.count || links < project.enlaces.count {
             voice.flash("No pude abrir todo lo de «\(project.nombre)»: revise que las carpetas existan y que Warp esté instalado.")
         }
 
         var waiting: String?
-        if let local = project.local, ProjectBook.isValidLocal(local) {
+        var guessedNote = ""
+        let startsServer = (terminals > 0 || alreadyOpen) && project.terminales.contains { $0.comandos.contains { $0 != "claude" } }
+        if let (local, guessed) = localAddress(project, startsServer: startsServer) {
+            if guessed { guessedNote = " " + ProjectTalk.localGuessed(local) }
             // Si hay un servidor que arrancar, se espera a que responda para abrir la página; si no, se abre ya.
-            let startsServer = terminals > 0 && project.terminales.contains { $0.comandos.contains { $0 != "claude" } }
             if startsServer && !ProjectLauncher.simulated {
                 waiting = local
                 Task { @MainActor [weak self] in
@@ -59,7 +64,9 @@ extension AppModel {
                 _ = config.openLocal(local)
             }
         }
-        var reply = ProjectTalk.opened(project, links: links, terminals: terminals, files: files, waitingLocal: waiting)
+        var reply = ProjectTalk.opened(project, links: links, terminals: terminals, files: files, waitingLocal: waiting) + guessedNote
+        if alreadyOpen { reply += " " + ProjectTalk.terminalsAlreadyOpen }
+        if mentionedLocal, project.local == nil, guessedNote.isEmpty { reply += " " + ProjectTalk.localMissing(project) }
 
         // Como un mayordomo: ya abrió lo del trabajo, ahora ofrece la playlist y luego las novedades de IA.
         // En clase NO pregunta (la clase se avisa por chat y no se ofrece música).
@@ -75,7 +82,7 @@ extension AppModel {
 
     /// «Corre / despliega el proyecto»: abre Warp con una pestaña por carpeta y escribe el comando que cada una necesita hoy
     /// (`npm run dev`, `pnpm dev`, `npm start`…). Sin Claude y sin abrir enlaces ni archivos. Nunca publica nada: es local.
-    func runProject(_ named: Proyecto?) -> String {
+    func runProject(_ named: Proyecto?, mentionedLocal: Bool = false) -> String {
         guard let book = ProjectsFile.load() else { return Self.unreadable }
         let last = UserDefaults.standard.string(forKey: Self.lastProjectKey)
         guard let project = named ?? book.proyectos.first(where: { $0.nombre == last }) ?? (book.proyectos.count == 1 ? book.proyectos.first : nil) else {
@@ -84,12 +91,16 @@ extension AppModel {
         UserDefaults.standard.set(project.nombre, forKey: Self.lastProjectKey)
         let servers = ProjectLauncher.serverTerminals(of: project)
         guard !servers.isEmpty else { return ProjectTalk.running(project, started: [], waitingLocal: nil) }
-        let opened = ProjectLauncher.openTerminals(of: Proyecto(nombre: project.nombre, terminales: servers))
+        let alreadyOpen = !ProjectLauncher.simulated && ProjectLauncher.terminalsOpenedRecently(project.nombre)
+        let opened = alreadyOpen ? servers.count : ProjectLauncher.openTerminals(of: Proyecto(nombre: project.nombre, terminales: servers))
+        if !alreadyOpen && opened > 0 { ProjectLauncher.markTerminalsOpened(project.nombre) }
         guard opened > 0 else { return "No pude abrir Warp, señor. Revise que esté instalado y que las carpetas de «\(project.nombre)» existan." }
         if opened < servers.count { voice.flash("Solo pude abrir \(opened) de \(servers.count) terminales de «\(project.nombre)».") }
 
         var waiting: String?
-        if let local = project.local, ProjectBook.isValidLocal(local) {
+        var guessedNote = ""
+        if let (local, guessed) = localAddress(project, startsServer: true) {
+            if guessed { guessedNote = " " + ProjectTalk.localGuessed(local) }
             let config = RoutineConfig.load()
             if ProjectLauncher.simulated {
                 _ = config.openLocal(local)
@@ -102,13 +113,24 @@ extension AppModel {
                 }
             }
         }
-        return ProjectTalk.running(project, started: servers.prefix(opened).map { ($0.nombre, $0.comandos[0]) }, waitingLocal: waiting)
+        var reply = ProjectTalk.running(project, started: servers.prefix(opened).map { ($0.nombre, $0.comandos[0]) }, waitingLocal: waiting) + guessedNote
+        if alreadyOpen { reply += " " + ProjectTalk.terminalsAlreadyOpen }
+        if mentionedLocal, project.local == nil, guessedNote.isEmpty { reply += " " + ProjectTalk.localMissing(project) }
+        return reply
+    }
+
+    /// La página local del proyecto: la guardada o, si no hay, la que se deduce de su servidor (Vite → 5173…).
+    /// Solo se deduce si hay un servidor que arrancar; lo deducido NO se guarda: se pregunta antes (`teachProject`).
+    private func localAddress(_ project: Proyecto, startsServer: Bool) -> (url: String, guessed: Bool)? {
+        if let l = project.local, ProjectBook.isValidLocal(l) { return (l, false) }
+        guard startsServer, let g = ProjectLauncher.guessLocal(for: project), ProjectBook.isValidLocal(g) else { return nil }
+        return (g, true)
     }
 
     /// «Sí», «no», «sí, ponla», «no gracias»: una respuesta es corta. Así una orden nueva («vamos a trabajar en Fingest»)
     /// no se confunde con un «sí» solo porque trae la palabra «vamos».
     func yesNoAnswer(_ q: String) -> MorningRoutine.YesNo? {
-        q.split(whereSeparator: { $0.isWhitespace }).count <= 4 ? MorningRoutine.yesNo(q) : nil
+        ProjectTalk.isPlainAnswer(q) ? MorningRoutine.yesNo(q) : nil
     }
 
     /// Respuesta a «¿quiere su playlist?» / «¿novedades de IA?» después de abrir un proyecto. `true` si la tomó.
