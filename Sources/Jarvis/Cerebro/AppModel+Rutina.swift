@@ -2,14 +2,8 @@ import Foundation
 import JarvisCore
 
 extension AppModel {
-    /// Lo que la rutina necesita saber del día, con los datos de este momento.
-    func routineContext() -> RoutineContext {
-        let now = Clock.now
-        return RoutineContext(suggestion: DayBrief.suggestion(now: now, tasks: tasks.tasks, slots: freeSlots(now)))
-    }
-
     /// Huecos libres de hoy. Si el calendario no se pudo leer no se confía en ellos (parecería que todo el día está libre).
-    private func freeSlots(_ now: Date) -> [FreeSlots.Slot] {
+    func freeSlots(_ now: Date) -> [FreeSlots.Slot] {
         guard calendar.access == .granted else { return [] }
         return FreeSlots.compute(events: calendar.events, day: now, now: now)
     }
@@ -22,7 +16,7 @@ extension AppModel {
     /// así que no hace falta tu clic.
     func routineHandles(_ q: String) -> Bool {
         if routine.isActive {
-            run(routine.hear(q, context: routineContext()))
+            run(routine.hear(q))
             return true
         }
         guard MorningRoutine.isPresence(q) else { return false }
@@ -35,16 +29,14 @@ extension AppModel {
         return true
     }
 
-    /// Cuando enciendes el micrófono (tocas el cerebro) por primera vez desde que abriste la app, Jarvis te cuenta tu día:
-    /// saludo, tus tareas, la playlist y «¿con qué comenzamos?». Si dices que no o no contestas, te ofrece las novedades.
+    /// Cuando enciendes el micrófono (tocas el cerebro) por primera vez desde que abriste la app, Jarvis dice algo corto
+    /// («Ya estoy encendido, señor. ¿Qué quiere hacer?») y espera tu orden: no te interrumpe con preguntas. Lo que ofrece
+    /// (playlist, agenda, tareas de hoy) viene DESPUÉS de hacer lo que pediste.
     /// Al abrir la app NO habla solo: puedes estar en una reunión. Una vez por apertura.
     func startSpokenDayWhenListening() async {
         for _ in 0..<60 where !voice.active { try? await Task.sleep(nanoseconds: 200_000_000) }   // hasta que el micrófono arranque
         guard voice.active, !spokenDayDone else { return }
         spokenDayDone = true
-        // Da hasta 6 s a los datos frescos de Recordatorios y, si no llegan, habla con lo último que tenía.
-        for _ in 0..<20 where tasks.loading { try? await Task.sleep(nanoseconds: 300_000_000) }
-        await calendar.load()
         startSpokenDay()
     }
 
@@ -59,7 +51,7 @@ extension AppModel {
         var expect = false
         var finished = false
         var handOver: String?
-        var news: NewsKind?
+        var offerAfter: String?
         let links = RoutineConfig.load()
         for a in actions {
             switch a {
@@ -68,27 +60,15 @@ extension AppModel {
                 for l in list where !links.open(l) {
                     voice.flash("No pude abrir «\(l.rawValue)»: revisa routine.json en openjarvis-local.")
                 }
-            case .focus(let rid):
-                // «La tarea de ahora»: a ella se refiere lo que digas después («ya terminé», «ponle prioridad alta»…).
-                tasks.lastTouchedRid = rid
-                tasks.lastTouchedAt = Date()
             case .handOver(let text): handOver = text
-            case .news(let kind): news = kind
+            case .offerFollowUps(let goal): offerAfter = goal
             case .expectAnswer: expect = true
             case .finish: finished = true
             }
         }
 
-        // El día se cuenta ahora, con las tareas y la agenda de este momento, y se ve también en pantalla.
-        if speech.contains(.summary) {
-            let now = Clock.now
-            let text = DayBrief.spoken(now: now, tasks: tasks.tasks.filter { !$0.done }, events: calendar.events,
-                                       calendar: calendar.access, slots: freeSlots(now))
-            speech = speech.map { $0 == .summary ? .text(text) : $0 }
-            chat.append(ChatMessage(role: .assistant, text: text))
-        }
-        // Lo que se pregunta o propone también queda escrito, para poder contestar sin voz.
-        for case .text(let t) in speech where !t.hasPrefix("Hoy es ") {
+        // Lo que se dice queda también escrito, para poder contestar sin voz.
+        for case .text(let t) in speech {
             if !chat.contains(where: { $0.text == t }) { chat.append(ChatMessage(role: .assistant, text: t)) }
         }
 
@@ -101,16 +81,35 @@ extension AppModel {
             voice.expectAnswer()
             armTimers()
         }
-        // Las novedades de IA o de gym: se traen de internet y luego se hace la pregunta de siempre.
-        if let kind = news {
-            routineToken += 1
-            Task { await deliverNews(kind, byVoice: true) }
-        }
-        // Lo que dijiste y no era para la rutina («quiero avanzar el proyecto de inglés») lo entiende el chat normal.
+        // Lo que dijiste («voy a trabajar en Fingest», «quiero avanzar inglés») lo hace el chat normal, con sus mismas reglas.
         if let text = handOver {
             input = text
             sendMessage(byVoice: voice.active)
         }
+        if let goal = offerAfter { scheduleFollowUps(after: goal) }
+    }
+
+    /// Cuando Jarvis termine de hacer y decir lo que pediste, hace la primera pregunta (playlist → agenda → tareas de hoy).
+    /// No interrumpe si ya hay otra pregunta esperando tu respuesta (guardar un proyecto, novedades, la playlist del proyecto).
+    func scheduleFollowUps(after goal: String) {
+        routineToken += 1
+        let token = routineToken
+        Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(nanoseconds: 1_200_000_000)             // da tiempo a que empiece a contestar
+            for _ in 0..<400 where self.jarvis.thinking || self.voice.speaking { try? await Task.sleep(nanoseconds: 300_000_000) }
+            guard token == self.routineToken, !self.routine.isActive else { return }
+            self.offerFollowUps(after: goal)
+        }
+    }
+
+    func offerFollowUps(after goal: String) {
+        guard followUps.isEmpty, pendingProject == nil, !awaitingNewsKind else { return }
+        let chain = FollowUp.chain(after: goal)
+        guard let first = chain.first else { return }
+        followUps = chain
+        if voice.active { voice.replyByVoice = true }
+        chat.append(ChatMessage(role: .assistant, text: first.question))
     }
 
     /// Con el micrófono encendido: si nadie contesta, se repite la pregunta una vez y luego la rutina se rinde.
@@ -125,7 +124,7 @@ extension AppModel {
                 while self.voice.speaking { try? await Task.sleep(nanoseconds: 300_000_000) }
                 try? await Task.sleep(nanoseconds: 16_000_000_000)
                 guard token == self.routineToken, self.routine.isActive else { return }
-                self.run(self.routine.silence(context: self.routineContext()))
+                self.run(self.routine.silence())
             } else {
                 try? await Task.sleep(nanoseconds: 180_000_000_000)
                 guard token == self.routineToken, self.routine.isActive else { return }

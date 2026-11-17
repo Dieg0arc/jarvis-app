@@ -39,6 +39,8 @@ public enum Router {
         case askProject(String)
         /// «Corre / despliega el proyecto»: abre Warp y escribe el comando que cada carpeta necesita (el proyecto nombrado o el último).
         case runProject(Proyecto?)
+        /// Pegó rutas o enlaces hablando de «el proyecto», pero no dijo cómo se llama: se lo pregunta (no adivina un nombre).
+        case askProjectName
         /// Varias rutas pegadas en una sola línea (se perdieron los saltos de línea): pide mandarlas una por línea.
         case gluedPaths
         /// «Dile a Claude que…»: Claude Code hace el encargo en el proyecto (el nombrado, o el último) y Jarvis cuenta el resultado.
@@ -140,6 +142,7 @@ public enum Router {
         // «agrega este link a X» tiene un verbo de crear, pero no es una tarea.
         if ProjectTalk.hasGluedPaths(text) { return .gluedPaths }      // antes de enseñar: rutas fundidas darían un borrador roto
         if let draft = ProjectTalk.teach(text, book: projects, lastProject: lastProject, inspect: inspect) { return .teachProject(draft) }
+        if ProjectTalk.givesDataWithoutName(text) { return .askProjectName }
 
         // 3) Crear una tarea: SOLO si lo pides explícito
         if createCue(t, w) && !isQuestion {

@@ -93,36 +93,6 @@ struct NovedadesTests {
         for q in ["ia y gym", "las dos", "sí", "mmm", ""] { #expect(News.choice(q) == nil, "«\(q)»") }
     }
 
-    @Test("las novedades se ofrecen al FINAL: solo si dices «no» o no contestas a «¿con qué comenzamos?»")
-    func rutina() {
-        func enNovedades() -> MorningRoutine {
-            var r = MorningRoutine(); _ = r.beginDay(greeting: Phrases.greetings[0])
-            _ = r.hear("no")                                   // sin playlist
-            #expect(r.step == .askStart)                       // lo primero es tu día y «¿con qué comenzamos?»
-            _ = r.hear("no")                                   // no quiero empezar con nada
-            return r
-        }
-        var a = enNovedades()
-        #expect(a.step == .askNews)
-        #expect(a.hear("de IA") == [.news(.ai), .finish] && !a.isActive)
-        var b = enNovedades()
-        #expect(b.hear("el gym") == [.news(.gym), .finish])
-        var c = enNovedades()
-        #expect(c.hear("no, gracias") == [.say([.phrase(Phrases.stayHere)]), .finish])
-        var d = enNovedades()
-        #expect(d.hear("eh") == [.say([.text(News.retry)]), .expectAnswer])
-        #expect(d.hear("eh") == [.finish])
-    }
-
-    @Test("si dices que sí a «¿con qué comenzamos?», te ayuda y NO te ofrece novedades")
-    func siNoOfrece() {
-        var r = MorningRoutine(); _ = r.beginDay(greeting: Phrases.greetings[0]); _ = r.hear("no")
-        let ctx = RoutineContext(suggestion: .init(title: "Informe", reason: "es lo más urgente", rid: "rid-1"))
-        let a = r.hear("sí, empecemos", context: ctx)
-        #expect(a.first == .focus(rid: "rid-1") && a.last == .finish && !r.isActive)
-        #expect(!a.contains(.say([.text(News.question)])))
-    }
-
     @Test("«novedades de IA» en el chat o por voz las trae, y no crea ninguna tarea")
     func router() {
         for q in ["novedades de IA", "dame las noticias de inteligencia artificial", "qué hay de nuevo en IA", "algo nuevo del gym", "noticias del gimnasio"] {

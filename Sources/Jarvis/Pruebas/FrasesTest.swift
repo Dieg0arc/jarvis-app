@@ -46,11 +46,14 @@ enum FrasesTest {
         let pending = tasks.tasks.filter { !$0.done }
         let slots = cal.access == .granted ? FreeSlots.compute(events: cal.events, day: now, now: now) : []
         print("calendario: \(cal.access) | eventos hoy: \(cal.events.count) | tareas pendientes: \(pending.count)\n")
-        print("== Lo que dice al abrir el día ==")
-        print(DayBrief.spoken(now: now, tasks: pending, events: cal.events, calendar: cal.access, slots: slots))
-        print("\n== Y luego pregunta ==")
-        let s = DayBrief.suggestion(now: now, tasks: pending, slots: slots)
-        if case .text(let q) = DayBrief.startQuestion(s) { print(q) } else { print("(la pregunta de siempre: ¿con qué comenzamos hoy?)") }
+        print("== Lo que dice al encender el micrófono (corto, sin resumen) ==")
+        print(Phrases.ready.map { "  «\($0.text)»" }.joined(separator: "\n"))
+        print("\n== Después de hacer lo que pidas, pregunta una a la vez ==")
+        for f in FollowUp.chain(after: "voy a empezar con Fingest") { print("  \(f.question)") }
+        print("\n== Si dices «sí» a las tareas ==")
+        print("  " + DayBrief.spokenTasks(now: now, tasks: pending, suggestion: DayBrief.suggestion(now: now, tasks: pending, slots: slots)))
+        print("\n== Si dices «sí» a la agenda ==")
+        print("  " + DayBrief.spokenAgenda(now: now, events: cal.events, calendar: cal.access, slots: slots))
         print("\n== Respuestas directas, sin modelo ==")
         for q in ["¿qué hora es?", "¿cuál es mi tarea más urgente?", "¿tengo algo vencido?", "¿cuántas tareas tengo?", "¿qué reuniones tengo?", "¿cuándo estoy libre?"] {
             print("  «\(q)» → \(QuickAnswers.answer(q, now: now, tasks: tasks.tasks, events: cal.events, calendar: cal.access, slots: slots) ?? "(modelo)")")

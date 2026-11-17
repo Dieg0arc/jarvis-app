@@ -89,10 +89,27 @@ public enum DayBrief {
 
     public static func spoken(now: Date, tasks: [TaskItem], events: [CalEvent], calendar: CalendarAccess,
                               slots: [FreeSlots.Slot] = []) -> String {
-        let g = Briefing.group(tasks, now: now)
-        var parts: [String] = ["Hoy es \(spanishDate(now).lowercased())."]
+        (["Hoy es \(spanishDate(now).lowercased())."]
+            + tasksParts(now: now, tasks: tasks)
+            + agendaParts(now: now, events: events, calendar: calendar, slots: slots)).joined(separator: " ")
+    }
 
-        // Tareas
+    /// Solo las tareas, para cuando Diego contesta «sí» a «¿quiere que le diga sus tareas de hoy?».
+    public static func spokenTasks(now: Date, tasks: [TaskItem], suggestion: Suggestion? = nil) -> String {
+        var parts = tasksParts(now: now, tasks: tasks)
+        if let s = suggestion { parts.append("Le sugiero empezar con \(s.title): \(s.reason).") }
+        return parts.joined(separator: " ")
+    }
+
+    /// Solo la agenda, para «¿quiere que le diga lo que tiene hoy en su agenda?». Si no se pudo leer, lo dice.
+    public static func spokenAgenda(now: Date, events: [CalEvent], calendar: CalendarAccess, slots: [FreeSlots.Slot] = []) -> String {
+        let parts = agendaParts(now: now, events: events, calendar: calendar, slots: slots)
+        return parts.isEmpty ? "No pude leer su agenda, señor." : parts.joined(separator: " ")
+    }
+
+    private static func tasksParts(now: Date, tasks: [TaskItem]) -> [String] {
+        let g = Briefing.group(tasks, now: now)
+        var parts: [String] = []
         let pending = g.overdue.count + g.today.count + g.undated.count + g.later.count
         if pending == 0 {
             parts.append("No tiene tareas pendientes.")
@@ -111,8 +128,11 @@ public enum DayBrief {
                 }
             }
         }
+        return parts
+    }
 
-        // Agenda
+    private static func agendaParts(now: Date, events: [CalEvent], calendar: CalendarAccess, slots: [FreeSlots.Slot]) -> [String] {
+        var parts: [String] = []
         switch calendar {
         case .granted:
             let upcoming = events.filter { !$0.allDay && $0.end > now }.sorted { $0.start < $1.start }
@@ -131,7 +151,7 @@ public enum DayBrief {
         case .denied, .unknown:
             break      // no se inventa nada de una agenda que no se pudo leer
         }
-        return parts.joined(separator: " ")
+        return parts
     }
 
     // MARK: La pregunta de «¿con qué comenzamos?»

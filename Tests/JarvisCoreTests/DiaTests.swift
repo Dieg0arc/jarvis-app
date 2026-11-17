@@ -149,89 +149,40 @@ struct QuickAnswersTests {
     }
 }
 
-@Suite("Rutina de la mañana: conversación")
-struct RutinaConversacionTests {
-    let saludo = Phrases.greetings[0]
+@Suite("El día en pedazos: agenda y tareas por separado")
+struct DiaEnPedazosTests {
     let ahora = fecha(2026, 11, 16, 9, 0)
-    var contexto: RoutineContext {
-        RoutineContext(suggestion: DayBrief.suggestion(now: ahora, tasks: [tarea("Informe", due: fecha(2026, 11, 16, 17), high: true)]))
+    let evento = CalEvent(id: "1", title: "Reunión", start: fecha(2026, 11, 16, 11), end: fecha(2026, 11, 16, 12), allDay: false, calendar: "c")
+
+    @Test("el resumen completo sigue siendo fecha + tareas + agenda (no cambió)")
+    func completo() {
+        let t = [tarea("Informe", due: fecha(2026, 11, 16, 17), high: true)]
+        let todo = DayBrief.spoken(now: ahora, tasks: t, events: [evento], calendar: .granted)
+        let tareas = DayBrief.spokenTasks(now: ahora, tasks: t)
+        let agenda = DayBrief.spokenAgenda(now: ahora, events: [evento], calendar: .granted)
+        #expect(todo.hasPrefix("Hoy es "))
+        #expect(todo.hasSuffix(tareas + " " + agenda))
     }
 
-    /// La rutina ya en la pregunta «¿con qué comenzamos?».
-    func enLaPregunta() -> MorningRoutine {
-        var r = MorningRoutine()
-        _ = r.beginDay(greeting: saludo)
-        _ = r.hear("no", context: contexto)          // sin playlist
-        return r
+    @Test("solo la agenda: dice los eventos y no habla de tareas")
+    func soloAgenda() {
+        let a = DayBrief.spokenAgenda(now: ahora, events: [evento], calendar: .granted)
+        #expect(a.contains("Reunión a las 11:00") && !a.contains("tarea"))
+        #expect(DayBrief.spokenAgenda(now: ahora, events: [], calendar: .granted) == "No tiene eventos en su agenda hoy.")
     }
 
-    @Test("al abrir el día: saludo + resumen + playlist, sin pedir permiso para empezar")
-    func abrirElDia() {
-        var r = MorningRoutine()
-        #expect(r.beginDay(greeting: saludo) == [.say([.phrase(saludo), .summary, .phrase(Phrases.musicPrompt)]), .expectAnswer])
-        #expect(r.step == .askMusic)
-        #expect(r.beginDay().isEmpty)          // no se repite si ya está en marcha
+    @Test("agenda que no se pudo leer: lo dice, no inventa")
+    func agendaSinPermiso() {
+        #expect(DayBrief.spokenAgenda(now: ahora, events: [], calendar: .denied) == "No pude leer su agenda, señor.")
     }
 
-    @Test("después de la playlist, propone con qué empezar (con el nombre de la tarea)")
-    func proponeEmpezar() {
-        var r = MorningRoutine()
-        _ = r.beginDay(greeting: saludo)
-        let acciones = r.hear("sí", context: contexto)
-        #expect(acciones.first == .open([.playlist]))
-        guard case .say(let dicho)? = acciones.dropFirst().first, case .text(let t)? = dicho.first else { Issue.record("sin pregunta"); return }
-        #expect(t.contains("Informe") && t.contains("¿Con qué comenzamos hoy?"))
-        #expect(r.step == .askStart)
-    }
-
-    @Test("«sí» empieza con la tarea sugerida y la deja como la tarea de ahora")
-    func empezarConLaSugerida() {
-        var r = enLaPregunta()
-        let acciones = r.hear("sí, empecemos", context: contexto)
-        #expect(acciones.first == .focus(rid: "rid-Informe"))
-        #expect(acciones.last == .finish)
-        guard case .say(let dicho)? = acciones.dropFirst().first, case .text(let t)? = dicho.first else { Issue.record("sin respuesta"); return }
-        #expect(t.contains("Comenzamos con Informe") && t.contains("ya terminé"))
-        #expect(!r.isActive)
-    }
-
-    @Test("«universidad» abre Moodle, Q10 y GitHub; «trabajo» y «páginas» ya no abren nada")
-    func universidad() {
-        var a = enLaPregunta()
-        #expect(a.hear("universidad", context: contexto) == [.open([.moodle, .q10, .github]), .finish])
-        var b = enLaPregunta()
-        #expect(b.hear("trabajo", context: contexto) != [.finish] && !b.hear("páginas", context: contexto).contains { if case .open = $0 { return true } else { return false } })
-    }
-
-    @Test("una frase de verdad se la pasa al chat normal en vez de repetir la pregunta")
-    func fraseLibre() {
-        var r = enLaPregunta()
-        let dicho = "quiero avanzar el proyecto de inglés"
-        #expect(r.hear(dicho, context: contexto) == [.handOver(dicho), .finish])
-        #expect(!r.isActive)
-    }
-
-    @Test("«no» o «nada»: entonces ofrece las novedades de IA o de gym")
-    func nada() {
-        var r = enLaPregunta()
-        #expect(r.hear("nada por ahora", context: contexto) == [.say([.text(News.question)]), .expectAnswer])
-        #expect(r.step == .askNews && r.isActive)
-    }
-
-    @Test("una palabra suelta que no entiende: repite una vez y se rinde")
-    func palabraSuelta() {
-        var r = enLaPregunta()
-        #expect(r.hear("eh", context: contexto) == [.say([DayBrief.retryQuestion]), .expectAnswer])
-        #expect(r.hear("eh", context: contexto) == [.say([.text(News.question)]), .expectAnswer])      // y le ofrece las novedades
-    }
-
-    @Test("sin tareas no inventa una sugerencia")
-    func sinSugerencia() {
-        var r = MorningRoutine()
-        _ = r.beginDay(greeting: saludo)
-        let acciones = r.hear("no", context: RoutineContext())                       // sin playlist
-        #expect(acciones == [.say([DayBrief.startQuestion(nil)]), .expectAnswer])
-        #expect(r.hear("sí", context: RoutineContext()).contains(.focus(rid: "")) == false)    // no hay tarea que marcar
+    @Test("solo las tareas, con la sugerencia de por dónde empezar")
+    func soloTareas() {
+        let t = [tarea("Informe", due: fecha(2026, 11, 16, 17), high: true)]
+        let s = DayBrief.suggestion(now: ahora, tasks: t)
+        let dicho = DayBrief.spokenTasks(now: ahora, tasks: t, suggestion: s)
+        #expect(dicho.contains("Tiene una tarea pendiente") && dicho.contains("Le sugiero empezar con Informe") && !dicho.contains("agenda"))
+        #expect(DayBrief.spokenTasks(now: ahora, tasks: []) == "No tiene tareas pendientes.")
     }
 }
 

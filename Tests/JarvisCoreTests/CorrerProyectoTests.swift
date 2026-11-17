@@ -130,3 +130,40 @@ struct CorrerProyectoTests {
         for r in ["no abriste esto ?", "no abriste esto", "por que no abres eso", "no entiendo", "sí abre el localhost", "empecemos fingest", "¿no?"] { #expect(!ProjectTalk.isPlainAnswer(r), "«\(r)»") }
     }
 }
+
+@Suite("Enseñar un proyecto: el nombre correcto y qué hace si falta")
+struct NombreDelProyectoTests {
+    let carpeta: PathInspector = { _ in .folder(hasDevScript: true) }
+    let front = "/Users/diego/Projects/fingest-front"
+
+    @Test("«ruta» nunca es el nombre: ni suelta, ni en el renglón de abajo")
+    func rutaNoEsNombre() {
+        for q in ["Proyecto Fingest\nRuta: \(front)", "este es el proyecto Fingest, ruta: \(front)",
+                  "la ruta del proyecto Fingest es \(front)", "Mi proyecto se llama Fingest.\nRuta del front: \(front)"] {
+            #expect(ProjectTalk.teach(q, book: ProjectBook(), inspect: carpeta)?.name == "Fingest", "«\(q)»")
+        }
+        for q in ["Ruta al proyecto: \(front)", "el proyecto se llama ruta al proyecto \(front)"] {
+            #expect(ProjectTalk.teach(q, book: ProjectBook(), inspect: carpeta) == nil, "«\(q)» no debe inventar el nombre «Ruta»")
+        }
+    }
+
+    @Test("si pega rutas hablando del proyecto sin nombre, Jarvis pregunta cómo se llama (no lo manda al modelo)")
+    func preguntaElNombre() {
+        let q = "Ruta al proyecto: \(front)"
+        #expect(ProjectTalk.givesDataWithoutName(q))
+        #expect(Router.decide(q, projects: ProjectBook(), inspect: carpeta) == .askProjectName)
+        #expect(!ProjectTalk.givesDataWithoutName("abre el proyecto"))
+        #expect(!ProjectTalk.givesDataWithoutName("Proyecto Fingest \(front)"))
+    }
+
+    @Test("«voy a empezar con Fingest» abre todo lo suyo, con y sin «el proyecto»")
+    func empezarCon() {
+        let book = ProjectBook(proyectos: [Proyecto(nombre: "Fingest", terminales: [Terminal(nombre: "front", carpeta: front, comandos: ["claude"])])])
+        for q in ["voy a empezar con Fingest", "Jarvis voy a empezar con fingest", "empecemos con fingest", "vamos a empezar fingest"] {
+            guard case .openProject(let p) = Router.decide(q, projects: book, inspect: carpeta) else {
+                Issue.record("«\(q)» debía abrir Fingest, salió \(Router.decide(q, projects: book, inspect: carpeta))"); continue
+            }
+            #expect(p.nombre == "Fingest")
+        }
+    }
+}

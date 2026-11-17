@@ -41,90 +41,112 @@ struct RutinaEntenderTests {
 
 @Suite("Rutina de la mañana: el guion")
 struct RutinaGuionTests {
-    let saludo = Phrases.greetings[0]
+    let abre = Phrases.ready[0]
 
-    @Test("camino completo: universidad, con playlist")
-    func caminoUniversidad() {
+    @Test("al encender el micrófono: algo corto, sin resumen ni preguntas, y espera qué quieres hacer")
+    func abrirElDia() {
         var r = MorningRoutine()
         #expect(!r.isActive)
+        #expect(r.beginDay(opening: abre) == [.say([.phrase(abre)]), .expectAnswer])
+        #expect(r.step == .askGoal)
+        #expect(r.beginDay().isEmpty)          // no se repite si ya está en marcha
+        for p in Phrases.ready { #expect(p.text.contains("¿Qué") && p.text.count < 60, "«\(p.id)» debe ser corto y preguntar qué hacer") }
+    }
+
+    @Test("«¿estás ahí?» contesta corto y pregunta qué quieres hacer (ya no «¿comenzamos?»)")
+    func presencia() {
+        var r = MorningRoutine()
         #expect(r.start() == [.say([.phrase(Phrases.presence)]), .expectAnswer])
-        #expect(r.step == .confirmStart)
+        #expect(Phrases.presence.text.contains("¿Qué quiere hacer?"))
+        #expect(r.start().isEmpty)
+    }
 
-        #expect(r.hear("sí", greeting: saludo) ==
-                [.say([.phrase(saludo), .summary, .phrase(Phrases.musicPrompt)]), .expectAnswer])
-        #expect(r.step == .askMusic)
+    @Test("lo que dices es la orden del día: la hace el chat y después vienen las preguntas")
+    func ordenDelDia() {
+        var r = MorningRoutine()
+        _ = r.beginDay(opening: abre)
+        let dicho = "voy a empezar con Fingest"
+        #expect(r.hear(dicho) == [.handOver(dicho), .offerFollowUps(after: dicho)])
+        #expect(!r.isActive)                   // la rutina se aparta: el chat normal entiende la frase sin chocar con ella
+    }
 
-        #expect(r.hear("sí") == [.open([.playlist]), .say([DayBrief.startQuestion(nil)]), .expectAnswer])
-        #expect(r.step == .askStart)
+    @Test("una palabra suelta que no es sí/no también cuenta como orden")
+    func palabraSuelta() {
+        var r = MorningRoutine()
+        _ = r.beginDay(opening: abre)
+        #expect(r.hear("Fingest") == [.handOver("Fingest"), .offerFollowUps(after: "Fingest")])
+    }
 
-        #expect(r.hear("universidad") == [.open([.moodle, .q10, .github]), .finish])
+    @Test("«universidad» abre Moodle, Q10 y GitHub y luego vienen las preguntas")
+    func universidad() {
+        var r = MorningRoutine()
+        _ = r.beginDay(opening: abre)
+        let a = r.hear("universidad")
+        #expect(a.first == .open([.moodle, .q10, .github]) && a.last == .offerFollowUps(after: "universidad"))
         #expect(!r.isActive)
     }
 
-    @Test("camino sin playlist")
-    func caminoSinPlaylist() {
+    @Test("«no» / «nada»: se queda a la orden sin insistir")
+    func nada() {
         var r = MorningRoutine()
-        _ = r.start()
-        _ = r.hear("sí", greeting: saludo)
-        #expect(r.hear("no") == [.say([DayBrief.startQuestion(nil)]), .expectAnswer])    // sin abrir la playlist
-        #expect(r.hear("universidad") == [.open([.moodle, .q10, .github]), .finish])
-    }
-
-    @Test("«no más por hoy» corta en cualquier paso")
-    func cortarEnCualquierPaso() {
-        for pasos in 0...2 {
-            var r = MorningRoutine()
-            _ = r.start()
-            if pasos >= 1 { _ = r.hear("sí", greeting: saludo) }
-            if pasos >= 2 { _ = r.hear("no") }
-            #expect(r.hear("no más por hoy") == [.say([.phrase(Phrases.cancel)]), .finish])
-            #expect(!r.isActive)
-        }
-    }
-
-    @Test("decir que no a empezar la termina con cortesía")
-    func noEmpezar() {
-        var r = MorningRoutine()
-        _ = r.start()
-        #expect(r.hear("no") == [.say([.phrase(Phrases.cancel)]), .finish])
-    }
-
-    @Test("si no se entiende, se repite una vez y luego se rinde")
-    func repiteYSeRinde() {
-        var r = MorningRoutine()
-        _ = r.start()
-        #expect(r.hear("mmm") == [.say([.phrase(Phrases.confirmRepeat)]), .expectAnswer])
-        #expect(r.hear("mmm") == [.finish])
+        _ = r.beginDay(opening: abre)
+        #expect(r.hear("nada por ahora") == [.say([.phrase(Phrases.stayHere)]), .finish])
         #expect(!r.isActive)
     }
 
-    @Test("sin respuesta a la playlist, sigue sin música a la pregunta siguiente")
-    func playlistSinRespuesta() {
+    @Test("un «sí» a secas no dice qué hacer: repite una vez y luego se rinde")
+    func siSinDecirQue() {
         var r = MorningRoutine()
-        _ = r.start()
-        _ = r.hear("sí", greeting: saludo)
-        #expect(r.silence() == [.say([.phrase(Phrases.musicRepeat)]), .expectAnswer])
-        #expect(r.silence() == [.say([DayBrief.startQuestion(nil)]), .expectAnswer])   // sin abrir nada
-        #expect(r.step == .askStart)
+        _ = r.beginDay(opening: abre)
+        #expect(r.hear("sí") == [.say([.phrase(Phrases.goalRepeat)]), .expectAnswer])
+        #expect(r.hear("sí") == [.finish])
+        #expect(!r.isActive)
     }
 
-    @Test("el silencio en la última pregunta la termina")
-    func silencioFinal() {
+    @Test("«no más por hoy» corta")
+    func cortar() {
         var r = MorningRoutine()
-        _ = r.start(); _ = r.hear("sí", greeting: saludo); _ = r.hear("no")
-        #expect(r.silence() == [.say([DayBrief.retryQuestion]), .expectAnswer])
-        #expect(r.silence() == [.say([.text(News.question)]), .expectAnswer])      // sin respuesta: le ofrece las novedades
-        #expect(r.silence() == [.say([.text(News.retry)]), .expectAnswer])
-        #expect(r.silence() == [.finish])                                           // y si tampoco contesta, se rinde
+        _ = r.beginDay(opening: abre)
+        #expect(r.hear("no más por hoy") == [.say([.phrase(Phrases.cancel)]), .finish])
+        #expect(!r.isActive)
     }
 
-    @Test("una rutina apagada no hace nada y no se puede arrancar dos veces")
+    @Test("sin respuesta: repite la pregunta una vez y luego se rinde")
+    func silencio() {
+        var r = MorningRoutine()
+        _ = r.beginDay(opening: abre)
+        #expect(r.silence() == [.say([.phrase(Phrases.goalRepeat)]), .expectAnswer])
+        #expect(r.silence() == [.finish])
+        #expect(!r.isActive)
+    }
+
+    @Test("una rutina apagada no hace nada")
     func apagada() {
         var r = MorningRoutine()
         #expect(r.hear("sí").isEmpty)
         #expect(r.silence().isEmpty)
-        _ = r.start()
-        #expect(r.start().isEmpty)
+    }
+}
+
+@Suite("Preguntas después de la orden: playlist, agenda, tareas")
+struct SeguimientoTests {
+    @Test("sin más datos: las tres, en ese orden, una a la vez")
+    func tres() {
+        #expect(FollowUp.chain(after: "voy a trabajar en Fingest") == [.playlist, .agenda, .tasks])
+        #expect(FollowUp.chain(after: "") == [.playlist, .agenda, .tasks])
+    }
+
+    @Test("lo que ya pediste no se vuelve a preguntar")
+    func sinRepetir() {
+        #expect(FollowUp.chain(after: "pon mi playlist") == [.agenda, .tasks])
+        #expect(FollowUp.chain(after: "dime mis tareas") == [.playlist, .agenda])
+        #expect(FollowUp.chain(after: "qué tengo en la agenda") == [.playlist, .tasks])
+        #expect(FollowUp.chain(after: "resumen del día").isEmpty)
+    }
+
+    @Test("cada pregunta es corta y se contesta sí o no")
+    func preguntas() {
+        for f in FollowUp.allCases { #expect(f.question.hasPrefix("¿") && f.question.hasSuffix("?") && f.question.count < 70) }
     }
 }
 

@@ -34,7 +34,7 @@ extension AppModel {
     static let lastProjectKey = "lastProject"
 
     /// «Voy a trabajar en Fingest»: abre todo lo del proyecto y cuenta qué abrió.
-    func openProject(_ project: Proyecto, mentionedLocal: Bool = false) -> String {
+    func openProject(_ project: Proyecto, mentionedLocal: Bool = false, goal: String = "") -> String {
         UserDefaults.standard.set(project.nombre, forKey: Self.lastProjectKey)
         let config = RoutineConfig.load()
         let links = config.openLinks(project.enlaces)
@@ -68,14 +68,15 @@ extension AppModel {
         if alreadyOpen { reply += " " + ProjectTalk.terminalsAlreadyOpen }
         if mentionedLocal, project.local == nil, guessedNote.isEmpty { reply += " " + ProjectTalk.localMissing(project) }
 
-        // Como un mayordomo: ya abrió lo del trabajo, ahora ofrece la playlist y luego las novedades de IA.
+        // Como un mayordomo: ya abrió lo del trabajo, ahora pregunta (una a la vez) por la playlist, la agenda y las tareas de hoy.
         // En clase NO pregunta (la clase se avisa por chat y no se ofrece música).
         let inClass = liveLife?.currentClass(now: Clock.now) != nil
-        if links + terminals + files > 0, !inClass {
-            projectFollowUp = .playlist
-            reply += " " + ProjectTalk.askPlaylist
+        let chain = FollowUp.chain(after: goal)
+        if links + terminals + files > 0, !inClass, let first = chain.first {
+            followUps = chain
+            reply += " " + first.question
         } else {
-            projectFollowUp = nil
+            followUps = []
         }
         return reply
     }
@@ -133,29 +134,28 @@ extension AppModel {
         ProjectTalk.isPlainAnswer(q) ? MorningRoutine.yesNo(q) : nil
     }
 
-    /// Respuesta a «¿quiere su playlist?» / «¿novedades de IA?» después de abrir un proyecto. `true` si la tomó.
+    /// Respuesta a «¿quiere su playlist?» → «¿su agenda?» → «¿sus tareas de hoy?». `true` si la tomó. Otra cosa que no sea
+    /// sí o no: la pregunta se olvida y la frase sigue su camino normal.
     func handleProjectFollowUp(_ q: String, byVoice: Bool, say: (String) -> Void) -> Bool {
-        guard let step = projectFollowUp else { return false }
-        projectFollowUp = nil
-        switch (step, yesNoAnswer(q)) {
-        case (.playlist, .yes?):
-            let ok = RoutineConfig.load().open(.playlist)
-            projectFollowUp = .news
-            say((ok ? ProjectTalk.playlistOn : ProjectTalk.playlistFailed) + " " + ProjectTalk.askNews)
-        case (.playlist, .no?):
-            projectFollowUp = .news
-            say("Entendido, señor. " + ProjectTalk.askNews)
-        case (.news, .yes?):
-            if byVoice { ackByVoice(command: false) }
-            Task { await deliverNews(.ai, byVoice: byVoice) }
-        case (.news, .no?):
-            say("Entendido, señor. A la orden.")
-        default:
-            return false          // otra cosa: sigue el camino normal (la propuesta se olvida)
+        guard let step = followUps.first else { return false }
+        guard let answer = yesNoAnswer(q) else { followUps = []; return false }
+        followUps.removeFirst()
+        let now = Clock.now
+        var reply: String
+        switch (step, answer) {
+        case (.playlist, .yes):
+            reply = RoutineConfig.load().open(.playlist) ? ProjectTalk.playlistOn : ProjectTalk.playlistFailed
+        case (.agenda, .yes):
+            reply = DayBrief.spokenAgenda(now: now, events: calendar.events, calendar: calendar.access, slots: freeSlots(now))
+        case (.tasks, .yes):
+            let pending = tasks.tasks.filter { !$0.done }
+            let slots = freeSlots(now)
+            reply = DayBrief.spokenTasks(now: now, tasks: pending, suggestion: DayBrief.suggestion(now: now, tasks: pending, slots: slots))
+        case (_, .no):
+            reply = followUps.isEmpty ? "Entendido, señor. A la orden." : "Listo, señor."
         }
+        if let next = followUps.first { reply += " " + next.question }
+        say(reply)
         return true
     }
 }
-
-/// En qué paso va Jarvis después de abrir un proyecto.
-enum ProjectFollowUp { case playlist, news }

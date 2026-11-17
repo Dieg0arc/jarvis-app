@@ -37,19 +37,14 @@ public enum Phrases {
     // Al despertarlo
     public static let wake = Phrase("dime", "Dime, señor.")
 
-    // Rutina de la mañana
-    public static let presence = Phrase("presencia", "Claro que sí, señor. ¿Comenzamos?")
-    public static let confirmRepeat = Phrase("confirmar-repite", "¿Comenzamos? Dígame sí o no.")
-    public static let greetings: [Phrase] = [
-        Phrase("saludo-1", "Hola, señor. Vamos a cumplir las metas del día, le espera un gran día."),
-        Phrase("saludo-2", "Buenos días, señor. ¿Cómo está? Espero que hoy esté muy bien."),
-        Phrase("saludo-3", "Hola, señor. Espero que haya descansado bien, hoy nos espera un gran día."),
-        Phrase("saludo-4", "Señor, es un placer. Vamos por las metas de hoy, será un gran día."),
-        Phrase("saludo-5", "Buenos días, señor. Que tenga un excelente día, vamos a darlo todo."),
-        Phrase("saludo-6", "Hola, señor. Listo para arrancar, espero que tenga un día muy productivo."),
+    // Al encender el micrófono: corto, y pregunta qué quiere hacer. Lo demás (playlist, agenda, tareas) viene DESPUÉS de su orden.
+    public static let presence = Phrase("presencia-2", "Aquí estoy, señor. ¿Qué quiere hacer?")
+    public static let goalRepeat = Phrase("objetivo-repite", "¿Qué quiere hacer, señor?")
+    public static let ready: [Phrase] = [
+        Phrase("listo-1", "Ya estoy encendido, señor. ¿Qué quiere hacer?"),
+        Phrase("listo-2", "Ya estoy funcionando, señor. ¿Qué quiere hacer hoy?"),
+        Phrase("listo-3", "Encendido y listo, señor. ¿Qué vamos a hacer?"),
     ]
-    public static let musicPrompt = Phrase("musica", "Señor, ¿quiere que reproduzca su playlist?")
-    public static let musicRepeat = Phrase("musica-repite", "¿Reproduzco la playlist? Dígame sí o no.")
     public static let cancel = Phrase("cancelar", "Okay, señor.")
     public static let stayHere = Phrase("aqui-estare", "Entendido, señor. Aquí estaré cuando me necesite.")
 
@@ -64,11 +59,11 @@ public enum Phrases {
     ]
 
     public static var all: [Phrase] {
-        [wake, presence, confirmRepeat] + greetings + [musicPrompt, musicRepeat, cancel, stayHere]
+        [wake, presence, goalRepeat] + ready + [cancel, stayHere]
             + ackCommand + ackThinking
     }
 
-    public static func randomGreeting() -> Phrase { greetings.randomElement() ?? greetings[0] }
+    public static func randomReady() -> Phrase { ready.randomElement() ?? ready[0] }
     public static func randomAck(forCommand: Bool) -> Phrase {
         (forCommand ? ackCommand : ackThinking).randomElement() ?? ackCommand[0]
     }

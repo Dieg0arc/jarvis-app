@@ -374,6 +374,8 @@ public enum ProjectTalk {
         "siempre", "con", "los", "las", "donde", "para", "en", "aqui", "aca", "ahi", "te", "y", "es", "que", "mi",
         "nuevo", "nueva", "link", "links", "enlace", "enlaces", "documento", "documentos", "ese", "esa", "este", "esta",
         "archivo", "archivos", "carpeta", "carpetas", "todo", "toda", "esto", "eso", "lo",
+        // Palabras de «dónde está», nunca el nombre: «Proyecto Fingest, ruta: /Users/…» es «Fingest», no «Fingest Ruta».
+        "ruta", "rutas", "direccion", "localhost", "local", "front", "back", "pdf", "terminal", "terminales", "nombre", "proyecto", "proyectos",
     ]
     private static let teachCues: Set<String> = [
         "link", "links", "enlace", "enlaces", "documento", "documentos", "agrega", "agregale", "guarda", "guardalo",
@@ -409,6 +411,14 @@ public enum ProjectTalk {
 
     /// El nombre que dijiste después de «proyecto» o «materia»: «un proyecto que se llama Fingest.» → «Fingest».
     public static func declaredName(_ text: String) -> String? {
+        // Cada renglón por separado: «Proyecto Fingest⏎Ruta: /Users/…» no mezcla el nombre con lo del renglón siguiente.
+        for line in text.split(whereSeparator: { $0.isNewline }) {
+            if let name = declaredNameInLine(String(line)) { return name }
+        }
+        return nil
+    }
+
+    private static func declaredNameInLine(_ text: String) -> String? {
         let tokens = text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         guard let i = tokens.firstIndex(where: { nameKeywords.contains(ProjectBook.key(punctuationTrimmed($0))) }) else { return nil }
         var j = i + 1
@@ -418,6 +428,16 @@ public enum ProjectTalk {
         while j < tokens.count, leadFillers.contains(ProjectBook.key(punctuationTrimmed(tokens[j]))) { j += 1 }
         return takeName(tokens, from: j)
     }
+
+    /// Pegó rutas o una dirección local y habló de «el proyecto», pero no hay nombre que entender (y no es de uno que ya conozca).
+    public static func givesDataWithoutName(_ text: String) -> Bool {
+        let text = text.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "`", with: "")
+        guard !pathRefs(in: text).isEmpty || localURL(in: text) != nil else { return false }
+        let spoken = spokenPart(text)
+        return declaredName(spoken) == nil && ProjectBook.words(spoken).contains { nameKeywords.contains($0) }
+    }
+
+    public static let askName = "No entendí cómo se llama el proyecto, señor. Dígame, por ejemplo: «mi proyecto se llama Fingest» y pegue otra vez las rutas."
 
     /// Las terminales que salen de una carpeta: en el «front» se abre Claude Code y, si tiene script «dev», su servidor;
     /// en las demás carpetas, solo el servidor (o la carpeta sola si no tiene).

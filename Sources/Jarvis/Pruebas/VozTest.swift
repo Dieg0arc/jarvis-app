@@ -110,9 +110,9 @@ enum VozTest {
         check(b.first >= 0, String(format: "empezó a sonar en %.2f s", b.first))
         check(b.peak > 0.15, String(format: "el orbe recibió volumen real (pico %.2f)", b.peak))
 
-        let c = await decir(voice, [.phrase(Phrases.greetings[1]), .text("Tiene tres tareas pendientes. Lo más urgente: el informe."), .phrase(Phrases.musicPrompt)])
-        check(c.engines.first == "ultron:saludo-2" && c.engines.last == "ultron:musica" && c.engines.contains(esperado),
-              "rutina (saludo + resumen + pregunta) sonó en orden con: \(c.engines)")
+        let c = await decir(voice, [.phrase(Phrases.ready[1]), .text("Abro su universidad, señor."), .phrase(Phrases.goalRepeat)])
+        check(c.engines.first == "ultron:listo-2" && c.engines.last == "ultron:objetivo-repite" && c.engines.contains(esperado),
+              "rutina (saludo corto + texto + pregunta) sonó en orden con: \(c.engines)")
         check(!c.engines.contains("piper"), "ninguna parte salió con Piper (la voz aguda de respaldo)")
         print(String(format: "  duración total de la secuencia: %.1f s", c.total))
     }
@@ -124,35 +124,34 @@ enum VozTest {
         while m.voice.speaking { try? await Task.sleep(nanoseconds: 300_000_000) }
     }
 
-    /// Con tus tareas y tu agenda reales: Jarvis abre el día hablando, y las respuestas (escritas, sin micrófono)
-    /// recorren el guion. No abre Spotify (se contesta «no») ni escribe nada en tus tareas.
+    /// Al encender el micrófono Jarvis dice algo corto y espera la orden (sin resumen ni preguntas antes). Después de hacer
+    /// la orden pregunta, una a la vez, la playlist, la agenda y las tareas. Respuestas escritas; no abre Spotify (se contesta «no»)
+    /// ni escribe nada en tus tareas.
     static func rutinaCompleta() async {
-        print("\n== 3. La rutina de la mañana, de punta a punta (tus datos reales; respuestas escritas) ==")
+        print("\n== 3. La rutina al encender el micrófono (tus datos reales; respuestas escritas) ==")
         let m = AppModel()
         m.tasks.load()
         await m.calendar.load()
-        let now = Clock.now
-        let slots = m.calendar.access == .granted ? FreeSlots.compute(events: m.calendar.events, day: now, now: now) : []
-        let esperada = DayBrief.suggestion(now: now, tasks: m.tasks.tasks, slots: slots)
         let antes = m.tasks.tasks.map { "\($0.rid)|\($0.title)|\($0.done)|\($0.priority)|\($0.due.map { "\($0)" } ?? "-")" }
 
         m.run(m.routine.beginDay())
-        check(m.routine.step == .askMusic, "al abrir el día queda esperando la respuesta de la playlist")
-        check(m.chat.contains { $0.text.hasPrefix("Hoy es ") }, "el resumen del día quedó escrito en la pantalla")
+        check(m.routine.step == .askGoal, "al abrir queda esperando qué quieres hacer")
+        check(!m.chat.contains { $0.text.hasPrefix("Hoy es ") }, "no suelta el resumen del día antes de tu orden")
+        await esperarSilencio(m)
+
+        m.input = "qué hora es"; m.sendMessage(byVoice: false)
+        check(!m.routine.isActive, "tu orden la hace el chat normal y la rutina se aparta")
+        check(m.chat.last?.text.contains(":") == true || m.chat.last?.text.contains("son las") == true, "contesta la hora: «\(m.chat.last?.text.prefix(60) ?? "")»")
+        m.offerFollowUps(after: "qué hora es")
+        check(m.followUps.first == .playlist && m.chat.last?.text == FollowUp.playlist.question, "después pregunta por la playlist: «\(m.chat.last?.text ?? "")»")
         await esperarSilencio(m)
 
         m.input = "no"; m.sendMessage(byVoice: false)
-        check(m.routine.step == .askStart, "contestar «no» a la playlist lleva a «¿con qué comenzamos?»")
-        let pregunta = m.chat.last?.text ?? ""
-        check(pregunta.contains("¿Con qué comenzamos hoy?") || esperada == nil, "la pregunta quedó en pantalla: «\(pregunta.prefix(90))…»")
-        if let e = esperada { check(pregunta.contains(e.title), "la pregunta propone la tarea «\(e.title)»") }
-        await esperarSilencio(m)
-
+        check(m.followUps.first == .agenda, "«no» a la playlist → pregunta por la agenda")
+        m.input = "no"; m.sendMessage(byVoice: false)
+        check(m.followUps.first == .tasks, "«no» a la agenda → pregunta por las tareas")
         m.input = "sí"; m.sendMessage(byVoice: false)
-        check(!m.routine.isActive, "al aceptar, la rutina termina")
-        if let e = esperada {
-            check(m.tasks.lastTouchedRid == e.rid, "«\(e.title)» quedó como la tarea de ahora (a ella se refiere «ya terminé»)")
-        }
+        check(m.followUps.isEmpty && m.chat.last?.text.contains("tarea") == true, "«sí» a las tareas → las dice: «\(m.chat.last?.text.prefix(70) ?? "")»")
         await esperarSilencio(m)
         let despues = m.tasks.tasks.map { "\($0.rid)|\($0.title)|\($0.done)|\($0.priority)|\($0.due.map { "\($0)" } ?? "-")" }
         check(antes == despues && !m.tasks.writing && m.tasks.undoCount == 0, "tus tareas quedaron exactamente igual (nada se escribió)")
