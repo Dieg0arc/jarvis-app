@@ -79,6 +79,22 @@ extension AppModel {
         voice.stopSpeaking()
         chat.append(ChatMessage(role: .user, text: q))
 
+        // Si el protocolo se detuvo y preguntó «¿levanto igual?», tu «sí» o «no» es la respuesta. Otra cosa: la pregunta se olvida.
+        if let pending = pendingProtocol {
+            pendingProtocol = nil
+            switch yesNoAnswer(q) {
+            case .yes?:
+                say("Entendido, señor. Levanto sin descargar nada de lo que se detuvo.")
+                continueProtocol(pending)
+                return
+            case .no?:
+                say(ProjectProtocol.blockedNo)
+                return
+            case nil:
+                break
+            }
+        }
+
         // Si acabo de preguntar «¿Guardo el proyecto…?», tu «sí» o «no» es la respuesta. Otra cosa: se olvida la propuesta.
         if let draft = pendingProject {
             pendingProject = nil
@@ -182,7 +198,9 @@ extension AppModel {
         case .teachProject(let draft):
             say(askToSaveProject(draft))               // pregunta «¿lo guardo?»; no escribe nada hasta tu «sí»
         case .openProject(let project):
-            say(openProject(project, mentionedLocal: ProjectTalk.mentionsLocal(q), goal: q))   // lo que tú le enseñaste
+            // Con protocolo de inicio: Claude Code → GitHub → servidores → página → informe. Sin él, abre todo de una vez.
+            say(project.protocolo == true ? startProtocol(project, goal: q)
+                                          : openProject(project, mentionedLocal: ProjectTalk.mentionsLocal(q), goal: q))   // lo que tú le enseñaste
         case .askProject(let name):
             say(ProjectTalk.unknown(name))
         case .runProject(let project):

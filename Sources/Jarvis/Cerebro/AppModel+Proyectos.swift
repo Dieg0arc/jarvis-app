@@ -122,7 +122,7 @@ extension AppModel {
 
     /// La página local del proyecto: la guardada o, si no hay, la que se deduce de su servidor (Vite → 5173…).
     /// Solo se deduce si hay un servidor que arrancar; lo deducido NO se guarda: se pregunta antes (`teachProject`).
-    private func localAddress(_ project: Proyecto, startsServer: Bool) -> (url: String, guessed: Bool)? {
+    func localAddress(_ project: Proyecto, startsServer: Bool) -> (url: String, guessed: Bool)? {
         if let l = project.local, ProjectBook.isValidLocal(l) { return (l, false) }
         guard startsServer, let g = ProjectLauncher.guessLocal(for: project), ProjectBook.isValidLocal(g) else { return nil }
         return (g, true)

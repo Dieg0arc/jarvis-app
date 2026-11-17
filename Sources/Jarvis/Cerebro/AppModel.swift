@@ -33,6 +33,9 @@ final class AppModel: ObservableObject {
     /// Después de hacer lo que pediste Jarvis pregunta, una a la vez: «¿su playlist?», «¿su agenda?», «¿sus tareas de hoy?».
     /// Aquí quedan las que faltan; la primera es la que espera tu «sí» o «no».
     var followUps: [FollowUp] = []
+    /// El protocolo de inicio de un proyecto está en marcha (Claude Code → GitHub → servidores → página) o espera tu permiso.
+    var protocolRunning = false
+    var pendingProtocol: PendingProtocol?
     /// La rutina hablada (tu día, «¿con qué comenzamos?», novedades) ya se hizo desde que abriste la app.
     var spokenDayDone = false
     /// Tu libreta personal: cobros, clases, gimnasio (ver AppModel+Vida.swift). Nil si no hay vida.json.

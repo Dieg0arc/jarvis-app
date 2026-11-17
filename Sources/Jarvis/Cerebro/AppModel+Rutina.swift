@@ -104,7 +104,7 @@ extension AppModel {
     }
 
     func offerFollowUps(after goal: String) {
-        guard followUps.isEmpty, pendingProject == nil, !awaitingNewsKind else { return }
+        guard followUps.isEmpty, pendingProject == nil, !awaitingNewsKind, !protocolRunning, pendingProtocol == nil else { return }
         let chain = FollowUp.chain(after: goal)
         guard let first = chain.first else { return }
         followUps = chain

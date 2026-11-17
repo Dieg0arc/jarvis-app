@@ -33,18 +33,22 @@ public struct Proyecto: Codable, Equatable, Sendable {
     public var terminales: [Terminal]
     public var archivos: [String]
     public var local: String?
+    /// «Protocolo de inicio»: al empezar a trabajar, Claude Code en cada carpeta, sincronizar con GitHub, levantar los servidores
+    /// en orden y abrir la página (ver `ProjectProtocol`). Solo lo activas tú al enseñar el proyecto.
+    public var protocolo: Bool?
 
     public init(nombre: String, alias: [String] = [], enlaces: [String] = [], terminales: [Terminal] = [],
-                archivos: [String] = [], local: String? = nil) {
+                archivos: [String] = [], local: String? = nil, protocolo: Bool? = nil) {
         self.nombre = nombre
         self.alias = alias
         self.enlaces = enlaces
         self.terminales = terminales
         self.archivos = archivos
         self.local = local
+        self.protocolo = protocolo
     }
 
-    enum CodingKeys: String, CodingKey { case nombre, alias, enlaces, terminales, archivos, local }
+    enum CodingKeys: String, CodingKey { case nombre, alias, enlaces, terminales, archivos, local, protocolo }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -54,6 +58,7 @@ public struct Proyecto: Codable, Equatable, Sendable {
         terminales = try c.decodeIfPresent([Terminal].self, forKey: .terminales) ?? []
         archivos = try c.decodeIfPresent([String].self, forKey: .archivos) ?? []
         local = try c.decodeIfPresent(String.self, forKey: .local)
+        protocolo = try c.decodeIfPresent(Bool.self, forKey: .protocolo)
     }
 
     /// ¿Tiene algo que abrir?
@@ -91,15 +96,18 @@ public struct ProjectDraft: Equatable, Sendable {
     public var local: String?
     /// Rutas que dijiste pero no encontró: no se guardan y se te avisa.
     public var notFound: [String]
+    /// El texto que pegaste pide un protocolo de inicio (sincronizar con GitHub y levantar todo en orden).
+    public var protocolo: Bool
 
     public init(name: String, urls: [String] = [], terminales: [Terminal] = [], archivos: [String] = [],
-                local: String? = nil, notFound: [String] = []) {
+                local: String? = nil, notFound: [String] = [], protocolo: Bool = false) {
         self.name = name
         self.urls = urls
         self.terminales = terminales
         self.archivos = archivos
         self.local = local
         self.notFound = notFound
+        self.protocolo = protocolo
     }
 }
 
@@ -129,7 +137,8 @@ public struct ProjectBook: Codable, Equatable, Sendable {
         public var terminales: [Terminal]
         public var archivos: [String]
         public var local: String?
-        public var count: Int { links.count + terminales.count + archivos.count + (local == nil ? 0 : 1) }
+        public var protocolo = false
+        public var count: Int { links.count + terminales.count + archivos.count + (local == nil ? 0 : 1) + (protocolo ? 1 : 0) }
         public var isEmpty: Bool { count == 0 }
     }
 
@@ -248,7 +257,8 @@ public struct ProjectBook: Codable, Equatable, Sendable {
 
         var local: String?
         if let l = draft.local, Self.isValidLocal(l), l != existing?.local { local = l }
-        return Additions(links: links, terminales: terminales, archivos: archivos, local: local)
+        return Additions(links: links, terminales: terminales, archivos: archivos, local: local,
+                         protocolo: draft.protocolo && existing?.protocolo != true)
     }
 
     /// Guarda el borrador: crea el proyecto o le suma lo nuevo (sin repetir ni pasar de los máximos). Nunca borra.
@@ -265,12 +275,13 @@ public struct ProjectBook: Codable, Equatable, Sendable {
             let l = Array(add.links.prefix(max(0, Self.maxLinks - p.enlaces.count)))
             let t = Array(add.terminales.prefix(max(0, Self.maxTerminals - p.terminales.count)))
             let f = Array(add.archivos.prefix(max(0, Self.maxFiles - p.archivos.count)))
-            let added = l.count + t.count + f.count + (add.local == nil ? 0 : 1)
+            let added = l.count + t.count + f.count + (add.local == nil ? 0 : 1) + (add.protocolo ? 1 : 0)
             guard added > 0 else { return .full }
             p.enlaces += l
             p.terminales += t
             p.archivos += f
             if let loc = add.local { p.local = loc }
+            if add.protocolo { p.protocolo = true }
             proyectos[i] = p
             return .updated(added: added)
         }
@@ -281,7 +292,8 @@ public struct ProjectBook: Codable, Equatable, Sendable {
         if parts.count >= 2, Self.key(parts[0]).count >= 5 { alias.append(parts[0]) }
         proyectos.append(Proyecto(nombre: name, alias: alias, enlaces: Array(add.links.prefix(Self.maxLinks)),
                                   terminales: Array(add.terminales.prefix(Self.maxTerminals)),
-                                  archivos: Array(add.archivos.prefix(Self.maxFiles)), local: add.local))
+                                  archivos: Array(add.archivos.prefix(Self.maxFiles)), local: add.local,
+                                  protocolo: add.protocolo ? true : nil))
         return .created
     }
 }
@@ -432,6 +444,12 @@ public enum ProjectTalk {
         return titled(name)
     }
 
+    /// «Protocolo automático de inicio… sincronizar con GitHub…»: el texto pegado trae un procedimiento de arranque.
+    public static func mentionsProtocol(_ text: String) -> Bool {
+        let w = Set(ProjectBook.words(text))
+        return w.contains("protocolo") && !w.isDisjoint(with: ["sincronizar", "sincronizacion", "github", "servidores", "servidor"])
+    }
+
     /// El título del texto pegado: «# **FINGEST — CONFIGURACIÓN, RECURSOS…**» → «Fingest». Solo la primera línea con contenido,
     /// si es un título (empieza con #), y lo que va antes de «—», «–», « - » o «:».
     public static func headingName(_ text: String) -> String? {
@@ -528,7 +546,11 @@ public enum ProjectTalk {
             case .missing: notFound.append(ref.path)
             }
         }
-        return ProjectDraft(name: name, urls: links, terminales: terminales, archivos: archivos, local: local, notFound: notFound)
+        let protocolo = mentionsProtocol(spoken)
+        // Con protocolo, el backend también abre Claude Code (una instancia por carpeta; antes solo el front la tenía).
+        if protocolo { terminales = terminales.map { $0.comandos.isEmpty ? Terminal(nombre: $0.nombre, carpeta: $0.carpeta, comandos: ["claude"]) : $0 } }
+        return ProjectDraft(name: name, urls: links, terminales: terminales, archivos: archivos, local: local, notFound: notFound,
+                            protocolo: protocolo)
     }
 
     // MARK: Trabajar en un proyecto
@@ -825,6 +847,7 @@ public enum ProjectTalk {
         }
         if !a.archivos.isEmpty { parts.append(plural(a.archivos.count, "archivo", "archivos")) }
         if let l = a.local { parts.append("la dirección \(display(l))") }
+        if a.protocolo { parts.append("su protocolo de inicio (sincronizo con GitHub y levanto todo en orden)") }
         guard parts.count > 1 else { return parts.first ?? "nada" }
         return parts.dropLast().joined(separator: ", ") + " y " + parts.last!
     }

@@ -15,7 +15,7 @@ App nativa de Mac (SwiftUI, SwiftPM): asistente personal **Jarvis** con tareas (
 - Equipo: MacBook Air M4, 16 GB, macOS 26.7.1 (uso personal; ADR-018). Compila solo con Command Line Tools (sin Xcode).
 
 ## Comandos
-- Pruebas: `./tools/test.sh` (**217** deben pasar).
+- Pruebas: `./tools/test.sh` (**226** deben pasar).
 - Conversación real de punta a punta: `JARVIS_SELFTEST=conversacion JARVIS_SIN_ABRIR=1 .build/debug/Jarvis` (con `JARVIS_FAKE_NOW="17:45"` simula la hora). Proyectos y Claude: `JARVIS_SELFTEST=proyectos JARVIS_SIN_ABRIR=1 JARVIS_PROYECTOS_DIR=<carpeta vacía>`.
 - Instalar: `./install.sh` (**cierra Jarvis y no siempre lo reabre**: después `open ~/Applications/Jarvis.app`; firma con «Jarvis Local»; si falta: `./tools/crear-firma.sh`).
 
@@ -27,6 +27,7 @@ App nativa de Mac (SwiftUI, SwiftPM): asistente personal **Jarvis** con tareas (
 - Datos personales: privados. Lo único que sale a internet es la voz de Álvaro (edge-tts, autorizado por Diego) y la lectura de páginas públicas de noticias.
 - **Proyectos** (`proyectos.json`): Jarvis solo lo escribe cuando Diego enseña un proyecto y contesta «sí»; solo crea o suma. Terminales de Warp con comandos de la lista cerrada `ProjectBook.allowedCommands`; lo dicho en voz o chat nunca se ejecuta como comando.
 - **Jarvis delega en Claude Code** («dile a Claude que…»): `claude -p` en segundo plano, SIN shell, lista segura (leer, editar, correr pruebas) y `rm`, `sudo`, `git commit/push/reset/checkout/clean/rebase/stash` bloqueados; tope 3 USD y 25 min. **Nunca `--permission-mode acceptEdits`.** **Contención interina (WP0.1b): no existe «sí, autorizo», nunca `Bash` libre, y no se delega si el proyecto tiene cambios sin guardar.** Se retira al cerrar WP1.5b.
+- **Protocolo de inicio de un proyecto:** Jarvis (no Claude) corre `git fetch` y, solo con el árbol limpio y sin ramas separadas, `merge --ff-only`; nunca `reset/checkout/stash/push` ni un `pull` con fusión; ante cualquier riesgo se detiene y pregunta. Los comandos de Warp siguen siendo la lista cerrada.
 - Ultron (`~/jarvis`) no se enciende solo. **No correr Ultron y Jarvis a la vez** (pelean por el micrófono).
 - Un hook (GateGuard) pide exponer hechos antes de crear/editar archivos y antes de comandos destructivos (`rm -rf` vigilado; evítalo).
 

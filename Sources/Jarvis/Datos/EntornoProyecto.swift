@@ -62,6 +62,8 @@ enum ProjectLauncher {
         return Date().timeIntervalSince(at) < doubleOpenWindow
     }
     static func markTerminalsOpened(_ project: String) { terminalsOpenedAt[project] = Date() }
+    /// Solo para pruebas: olvida cuándo se abrieron las terminales.
+    static func resetOpenedForTests() { terminalsOpenedAt = [:] }
 
     /// El texto del script «dev» (o «start») de una carpeta, para deducir en qué puerto va a quedar.
     static func devScript(in folder: String) -> String? {
@@ -205,6 +207,16 @@ enum ProjectLauncher {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
         }
         return false
+    }
+
+    /// El código con el que responde una página local (200, 404…), para contarlo en el informe. nil si no respondió.
+    static func httpStatus(_ local: String) async -> Int? {
+        guard ProjectBook.isValidLocal(local), let url = URL(string: local) else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 5
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return nil }
+        return (response as? HTTPURLResponse)?.statusCode
     }
 
     // MARK: Utilidad

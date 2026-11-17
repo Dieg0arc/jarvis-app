@@ -245,6 +245,92 @@ enum ProyectosTest {
                   "quedó esperando tu respuesta y guardó la conversación para retomarla")
         }
 
+        print("\n== Protocolo de inicio de verdad: GitHub de mentira (repositorio local), sincronizar, detenerse, servidores, informe ==")
+        func g(_ dir: String, _ args: [String]) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            p.arguments = ["-C", dir, "-c", "user.name=prueba", "-c", "user.email=prueba@example.com", "-c", "init.defaultBranch=dev"] + args
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try? p.run()
+            p.waitUntilExit()
+        }
+        let gh = root.appendingPathComponent("gh")                   // el «GitHub»: un repositorio vacío compartido
+        let backA = root.appendingPathComponent("back-a"), backB = root.appendingPathComponent("back-b")
+        let frontA = root.appendingPathComponent("front-a"), frontB = root.appendingPathComponent("front-b")
+        try? fm.createDirectory(at: gh, withIntermediateDirectories: true)
+        g(gh.path, ["init", "-q", "--bare"])
+        // «a» es la carpeta de Diego; «b» es otra persona que sube cambios.
+        for (a, b, name) in [(backA, backB, "back"), (frontA, frontB, "front")] {
+            let remote = root.appendingPathComponent("gh-\(name)")
+            try? fm.createDirectory(at: remote, withIntermediateDirectories: true)
+            g(remote.path, ["init", "-q", "--bare"])
+            g(root.path, ["clone", "-q", remote.path, b.path])
+            try? Data(#"{"scripts":{"dev":"vite"}}"#.utf8).write(to: b.appendingPathComponent("package.json"))
+            g(b.path, ["add", "."]); g(b.path, ["commit", "-q", "-m", "base"]); g(b.path, ["push", "-q", "origin", "dev"])
+            g(root.path, ["clone", "-q", remote.path, a.path])
+        }
+        func subir(_ b: URL, _ archivo: String) {              // otra persona sube un cambio a GitHub
+            try? Data(archivo.utf8).write(to: b.appendingPathComponent(archivo))
+            g(b.path, ["add", "."]); g(b.path, ["commit", "-q", "-m", archivo]); g(b.path, ["push", "-q", "origin", "dev"])
+        }
+        let reportA = GitSync.inspect(folder: backA.path, label: "Backend (back-a)")
+        check(ProjectProtocol.decide(reportA) == .upToDate && reportA.branch == "dev", "git real: repositorio al día → rama dev, sin nada que descargar")
+        subir(backB, "nuevo1.txt"); subir(backB, "nuevo2.txt")
+        var rep = GitSync.inspect(folder: backA.path, label: "Backend (back-a)")
+        check(rep.behind == 2 && ProjectProtocol.decide(rep) == .pull, "git real: ve que GitHub tiene 2 cambios nuevos (behind \(rep.behind))")
+        rep = GitSync.fastForward(rep)
+        check(rep.pulled == 2 && fm.fileExists(atPath: backA.appendingPathComponent("nuevo2.txt").path), "git real: los descarga con avance rápido y el archivo nuevo aparece")
+        subir(backB, "nuevo3.txt")
+        try? Data("mi trabajo".utf8).write(to: backA.appendingPathComponent("mio.txt"))               // cambio local sin guardar
+        rep = GitSync.inspect(folder: backA.path, label: "Backend (back-a)")
+        check(rep.dirty && rep.behind == 1 && { if case .blocked = ProjectProtocol.decide(rep) { return true } else { return false } }(),
+              "git real: con cambios locales y novedades en GitHub se DETIENE (no descarga)")
+        check(!fm.fileExists(atPath: backA.appendingPathComponent("nuevo3.txt").path) && fm.fileExists(atPath: backA.appendingPathComponent("mio.txt").path),
+              "git real: no tocó nada: tu archivo sigue y el nuevo no llegó")
+        let noRepo = GitSync.inspect(folder: pdf.deletingLastPathComponent().path, label: "X")
+        check(!noRepo.isRepo, "git real: una carpeta que no es repositorio se dice, no se inventa")
+
+        // El protocolo completo por el chat: proyecto con protocolo guardado, dos carpetas con repositorio.
+        var libro = ProjectBook()
+        let draft = ProjectDraft(name: "Proto", terminales: [
+            Terminal(nombre: "back-a", carpeta: backA.path, comandos: ["claude"]),
+            Terminal(nombre: "front", carpeta: frontA.path, comandos: ["claude"]),
+            Terminal(nombre: "front servidor", carpeta: frontA.path, comandos: ["npm run dev"])],
+            archivos: [pdf.path], local: "http://localhost:5199/", protocolo: true)
+        _ = libro.learn(draft)
+        check(ProjectsFile.save(libro) && ProjectsFile.load()?.proyectos.first?.protocolo == true, "el proyecto con protocolo se guarda y se vuelve a leer")
+        subir(frontB, "front-nuevo.txt")
+        try? fm.removeItem(at: backA.appendingPathComponent("mio.txt"))
+        g(backA.path, ["merge", "--ff-only", "origin/dev"])
+        RoutineConfig.abiertoEnPruebas = []
+        m.input = "vamos a empezar con Proto"; m.sendMessage(byVoice: false)
+        for _ in 0..<100 where !(m.chat.last?.text.contains("Así quedó") == true) { try? await Task.sleep(nanoseconds: 200_000_000) }
+        let informe = m.chat.last?.text ?? ""
+        print(informe.split(separator: "\n").map { "   | \($0)" }.joined(separator: "\n"))
+        let abierto = RoutineConfig.abiertoEnPruebas
+        check(informe.contains("Así quedó «Proto»") && informe.contains("rama dev"), "informe final con rama de cada repositorio")
+        check(informe.contains("Frontend (front-a): rama dev, descargué 1 cambio nuevo"), "descargó el cambio nuevo del frontend y lo cuenta")
+        check(informe.contains("Backend (back-a): rama dev, al día"), "el backend ya estaba al día")
+        check(informe.contains("no pude comprobar") || informe.contains("responde"), "dice el estado del servidor sin fingir (simulado: no se comprueba el puerto)")
+        let iClaude = abierto.firstIndex(of: "terminal:back-a") ?? 99, iServ = abierto.firstIndex(of: "terminal:front servidor") ?? -1
+        check(iClaude < iServ && abierto.contains("terminal:front"), "orden: primero las terminales con Claude, después el servidor (\(abierto))")
+        check(frontA.path.isEmpty == false && fm.fileExists(atPath: frontA.appendingPathComponent("front-nuevo.txt").path), "el frontend recibió el archivo nuevo de GitHub")
+        // Detenerse: cambios locales + novedades.
+        m.protocolRunning = false
+        subir(frontB, "front-nuevo2.txt")
+        try? Data("trabajo mio".utf8).write(to: frontA.appendingPathComponent("local.txt"))
+        RoutineConfig.abiertoEnPruebas = []
+        ProjectLauncher.resetOpenedForTests()
+        m.input = "vamos a empezar con Proto"; m.sendMessage(byVoice: false)
+        for _ in 0..<100 where m.pendingProtocol == nil { try? await Task.sleep(nanoseconds: 200_000_000) }
+        let parada = m.chat.last?.text ?? ""
+        check(m.pendingProtocol != nil && parada.contains("Me detengo") && parada.contains("Frontend (front-a)"), "con cambios locales + novedades el protocolo SE DETIENE y pregunta")
+        check(!RoutineConfig.abiertoEnPruebas.contains("terminal:front servidor"), "no levantó servidores mientras esperaba tu permiso")
+        check(!fm.fileExists(atPath: frontA.appendingPathComponent("front-nuevo2.txt").path), "y no descargó nada que pudiera pisar tu trabajo")
+        r = await decir("no")
+        check(r.texto.contains("No levanto los servidores") && m.pendingProtocol == nil, "«no» → no levanta nada: «\(r.texto.prefix(50))»")
+
         print("\n\(SondaTest.bad == 0 ? "TODO BIEN" : "HAY \(SondaTest.bad) FALLOS")")
     }
 }

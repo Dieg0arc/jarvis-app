@@ -309,3 +309,99 @@ struct TituloTests {
         #expect(d.name == "Fingest" && d.archivos.count == 1 && d.terminales.count == 3)   // Gestion + front + front servidor
     }
 }
+
+@Suite("Protocolo de inicio: decisiones y textos")
+struct ProtocoloInicioTests {
+    func repo(_ label: String = "Backend (Gestion)", _ f: (inout RepoReport) -> Void = { _ in }) -> RepoReport {
+        var r = RepoReport(label: label, folder: "/Users/diego/x"); r.branch = "dev"; f(&r); return r
+    }
+
+    @Test("al día → sigue; le faltan commits y está limpio → descarga (avance rápido)")
+    func seguro() {
+        #expect(ProjectProtocol.decide(repo()) == .upToDate)
+        #expect(ProjectProtocol.decide(repo { $0.behind = 3 }) == .pull)
+        #expect(ProjectProtocol.decide(repo { $0.ahead = 2 }) == .upToDate)           // lo tuyo que GitHub no tiene no se toca
+        #expect(ProjectProtocol.decide(repo { $0.dirty = true }) == .upToDate)         // cambios locales pero nada que descargar: no hay riesgo
+    }
+
+    @Test("lo que puede perder trabajo DETIENE: cambios locales + nuevos en GitHub, conflictos, ramas separadas, sin internet")
+    func detiene() {
+        for r in [repo { $0.behind = 2; $0.dirty = true }, repo { $0.conflicts = true }, repo { $0.behind = 1; $0.ahead = 1 },
+                  repo { $0.fetchFailed = true }, repo { $0.branch = nil }] {
+            guard case .blocked = ProjectProtocol.decide(r) else { Issue.record("debía detenerse: \(r)"); continue }
+        }
+    }
+
+    @Test("no es repositorio o no tiene remoto: se dice y se sigue (no se inventa una sincronización)")
+    func sinRepo() {
+        #expect(ProjectProtocol.decide(repo { $0.isRepo = false }) == .skip("no es un repositorio de git"))
+        guard case .skip = ProjectProtocol.decide(repo { $0.hasRemote = false }) else { Issue.record("debía saltarse"); return }
+        #expect(ProjectProtocol.syncLine(repo { $0.isRepo = false }).contains("no es un repositorio de git"))
+    }
+
+    @Test("el informe dice rama y estado de cada repositorio, y lo que NO pudo comprobar")
+    func informe() {
+        let back = repo("Backend (Gestion)") { $0.behind = 0 }
+        var front = repo("Frontend (frontend_fingest)") { $0.branch = "main"; $0.behind = 0; $0.pulled = 3 }
+        front.others = [.init(name: "dev", behind: 2, updated: true, diverged: false)]
+        let p = Proyecto(nombre: "Fingest")
+        let t = ProjectProtocol.finalReport(p, repos: [back, front],
+            servers: [.init(label: "Frontend (frontend_fingest)", command: "npm run dev", url: "http://localhost:5173/", responding: true, status: 200),
+                      .init(label: "Backend (Gestion)", command: nil)],
+            opened: "http://localhost:5173/", warnings: [])
+        #expect(t.contains("Backend (Gestion): rama dev, al día con GitHub."))
+        #expect(t.contains("Frontend (frontend_fingest): rama main, descargué 3 cambios nuevos de GitHub."))
+        #expect(t.contains("«dev» estaba 2 cambios atrás y la puse al día."))
+        #expect(t.contains("responde en localhost:5173 (código 200)"))
+        #expect(t.contains("Servidor de Backend (Gestion): no sé cómo se inicia"))
+        #expect(t.contains("Abrí localhost:5173"))
+    }
+
+    @Test("si el servidor no respondió no dice que abrió el navegador ni que funciona")
+    func nuncaFinge() {
+        let t = ProjectProtocol.finalReport(Proyecto(nombre: "Fingest"), repos: [],
+            servers: [.init(label: "Frontend (f)", command: "npm run dev", url: "http://localhost:5173/", responding: false)],
+            opened: nil, warnings: [])
+        #expect(t.contains("NO respondió") && t.contains("No abrí el navegador") && !t.contains("Abrí localhost"))
+        let sinPuerto = ProjectProtocol.serverLine(.init(label: "Backend (b)", command: "npm start"))
+        #expect(sinPuerto.contains("no sé en qué puerto") && sinPuerto.contains("no pude comprobar"))
+    }
+
+    @Test("roles y repositorios: el front manda cuando comparten carpeta; una terminal por carpeta")
+    func roles() {
+        let p = Proyecto(nombre: "Fingest", terminales: [
+            Terminal(nombre: "Gestion", carpeta: "/Users/d/Gestion", comandos: ["claude"]),
+            Terminal(nombre: "front", carpeta: "/Users/d/Gestion/f/frontend_fingest", comandos: ["claude"]),
+            Terminal(nombre: "front servidor", carpeta: "/Users/d/Gestion/f/frontend_fingest", comandos: ["npm run dev"])])
+        let t = ProjectProtocol.repoTargets(of: p)
+        #expect(t.map(\.label) == ["Backend (Gestion)", "Frontend (frontend_fingest)"])
+        #expect(t.count == 2)
+    }
+
+    @Test("detenido: lista cada repositorio y pregunta sí o no")
+    func pregunta() {
+        let r = repo("Frontend (f)") { $0.behind = 2; $0.dirty = true }
+        let t = ProjectProtocol.blockedText(Proyecto(nombre: "Fingest"), reports: [r])
+        #expect(t.hasPrefix("Me detengo, señor") && t.contains("cambios sin guardar") && t.hasSuffix("Dígame sí o no."))
+    }
+
+    @Test("el texto pegado con «PROTOCOLO AUTOMÁTICO DE INICIO… sincronizar…» activa el protocolo; backend también abre Claude")
+    func detectaProtocolo() {
+        let b = "/Users/diego/Documents/Universidad/SemestreVIII/Materias/Gestion"
+        let insp: PathInspector = { p in p.hasSuffix(".pdf") ? .file : .folder(hasDevScript: p.contains("frontend_fingest")) }
+        let texto = "# **FINGEST — CONFIGURACIÓN**\n## 6. PROTOCOLO AUTOMÁTICO DE INICIO DE FINGEST\nSincronizar los dos repositorios con GitHub antes de iniciar los servidores.\n`\(b)/`\n`\(b)/Proyecto/Fingest-Front/frontend_fingest/`\n"
+        guard case .teachProject(let d) = Router.decide(texto, projects: ProjectBook(), inspect: insp) else { Issue.record("debía enseñar"); return }
+        #expect(d.protocolo && d.name == "Fingest")
+        #expect(d.terminales.first { $0.nombre == "Gestion" }?.comandos == ["claude"])        // backend con Claude
+        #expect(!ProjectTalk.mentionsProtocol("abre el proyecto") && !ProjectTalk.mentionsProtocol("protocolo de la reunión"))
+        var book = ProjectBook()
+        #expect(book.learn(d) == .created && book.proyectos[0].protocolo == true)
+        #expect(ProjectTalk.confirmQuestion(d, book: ProjectBook()).contains("protocolo de inicio"))
+    }
+
+    @Test("el archivo viejo sin «protocolo» se sigue leyendo")
+    func compat() {
+        let json = #"{"proyectos":[{"nombre":"Fingest","enlaces":["https://x.dev"]}]}"#.data(using: .utf8)!
+        #expect(ProjectBook.decode(json)?.proyectos[0].protocolo == nil)
+    }
+}
