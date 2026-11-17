@@ -14,6 +14,7 @@
 - **Al tocar el cerebro** (micrófono): dice algo corto — «Ya estoy encendido, señor. ¿Qué quiere hacer?» — y espera tu orden (nada de resumen ni preguntas antes). La orden la hace el chat normal («voy a empezar con Fingest»…) y DESPUÉS pregunta, una a la vez y con sí/no: ¿su playlist? → ¿su agenda de hoy? → ¿sus tareas de hoy? (lo que ya pediste no lo pregunta; en clase no ofrece música). Al abrir la app NO habla solo. Las novedades de IA/gym siguen disponibles si las pides.
 - **Proyectos, preguntas:** «¿qué proyectos tienes?» / «¿tienes uno llamado X?» lo contesta el código con lo guardado (antes el modelo se inventaba uno); «empieza con (el proyecto de) X», «empiezo con…» abren el proyecto o, si no lo conoce, ofrecen aprenderlo. Al modelo se le prohíbe hablar de qué proyectos hay.
 - **Nombre explícito:** «guarda esto como Fingest», «llámalo Fingest», «ponle de nombre…», «el nombre es…» mandan sobre cualquier «proyecto» dentro de un texto pegado (el nombre de un PDF ya no cuenta). Con la pregunta «¿lo guardo?» abierta, «no, llámalo X» corrige el nombre y vuelve a preguntar.
+- **Título como nombre:** si pegas un texto que empieza con un título («# FINGEST — Configuración…») y no dices el nombre aparte, el título es el nombre (antes Jarvis preguntaba «¿cómo se llama?» y no guardaba nada).
 - **Enseñar un proyecto:** «ruta» ya no puede ser el nombre; si pegas rutas sin decir cómo se llama, Jarvis lo pregunta en vez de adivinar.
 - **Libreta**: cobros (aviso hoy y 2 días antes), clases y gimnasio desde el calendario, universidad (Moodle + Q10 + GitHub, y apertura automática al detectar clase).
 - **Novedades** de IA y gym (titulares reales, sin pedirle al modelo que resuma).
@@ -22,13 +23,13 @@
 - **Jarvis jefe de Claude Code** («dile a Claude que…»): corre en segundo plano y cuenta el resultado; sesión retomable 3 h. **Contención interina (WP0.1b):** sin `Bash` libre, «sí, autorizo» no habilita nada, y se rechaza el encargo si el proyecto tiene cambios sin guardar (`git status --porcelain`).
 - **Correr el proyecto** («corre / despliega / levanta el proyecto», «arranca el back», «despliega Fingest»): abre Warp con una pestaña por carpeta y escribe el comando que cada una necesita hoy (lee su `package.json` y su gestor: `npm run dev`, `pnpm dev`, `yarn dev`, `bun dev` o `npm start`); abre la página local cuando el servidor responde. **No** usa Claude, ni abre enlaces ni archivos; «corre las pruebas» no cuenta. Sin nombre usa el último proyecto. «Despliegue» es siempre local: nunca publica. No levanta Docker ni compose (fuera de la lista cerrada).
 - **Correcciones del 16-nov (noche):** «trabajemos Fingest» (sin «en»), «a trabajar…», «sigamos con…», «retomemos…» abren el proyecto; una queja como «¿por qué no abres Fingest?» hace lo pedido en vez de preguntarle al modelo. Al modelo se le dice qué frases hace la app y que **nunca** mande a decirle a Claude que abra, corra o despliegue algo (antes lo sugería siempre). 202 pruebas.
-- **Correcciones del 16-nov (noche, 2):** si un proyecto no tiene página local guardada, Jarvis la **deduce** por su servidor (Vite→5173, Next→3000, `--port N`…), espera a que responda, la abre y avisa «probé con…» (no la guarda sin tu «sí»). Una dirección `http://localhost:…` pegada sola se ofrece como página del último proyecto («¿le agrego la dirección…?»). Entiende «abra», «levántalo», «despliégalo», «localhost:5173» sin http. Un «sí/no» solo cuenta si la frase es SOLO eso («no abriste esto ?» ya no es un «no»). Quejas sin nombre («¿por qué no abres eso?») usan el último proyecto. Si pides lo mismo dos veces en 3 min no duplica las terminales. 215 pruebas.
+- **Correcciones del 16-nov (noche, 2):** si un proyecto no tiene página local guardada, Jarvis la **deduce** por su servidor (Vite→5173, Next→3000, `--port N`…), espera a que responda, la abre y avisa «probé con…» (no la guarda sin tu «sí»). Una dirección `http://localhost:…` pegada sola se ofrece como página del último proyecto («¿le agrego la dirección…?»). Entiende «abra», «levántalo», «despliégalo», «localhost:5173» sin http. Un «sí/no» solo cuenta si la frase es SOLO eso («no abriste esto ?» ya no es un «no»). Quejas sin nombre («¿por qué no abres eso?») usan el último proyecto. Si pides lo mismo dos veces en 3 min no duplica las terminales. 217 pruebas.
 - **Arranque automático**: `~/Library/LaunchAgents/local.jarvis.app.plist` (se activa con `./install.sh --login-item`; `./uninstall.sh` lo quita). `install.sh` sin esa opción dice «no activado» aunque el archivo exista: es solo el aviso.
 
 ## Cómo se prueba
 | Qué | Comando |
 |---|---|
-| Pruebas unitarias (215) | `./tools/test.sh` |
+| Pruebas unitarias (217) | `./tools/test.sh` |
 | Compilar / instalar | `./build.sh` · `./install.sh` (cierra Jarvis; reabrir con `open ~/Applications/Jarvis.app`) |
 | Conversación completa (internet y modelo reales) | `JARVIS_SELFTEST=conversacion JARVIS_SIN_ABRIR=1 .build/debug/Jarvis` |
 | Proyectos y Claude (simulado) | `JARVIS_SELFTEST=proyectos JARVIS_SIN_ABRIR=1 JARVIS_PROYECTOS_DIR=<carpeta vacía> .build/debug/Jarvis` (con `JARVIS_CLAUDE_REAL=1` corre Claude de verdad) |
@@ -36,7 +37,7 @@
 | Escritura en Recordatorios / comprensión / voz / frases / pantallas | `JARVIS_SELFTEST=1` · `chat` · `voz` · `frases` · `ui` |
 `JARVIS_FAKE_NOW="17:45"` simula la hora. Las pruebas de escritura usan la lista `Jarvis-pruebas` (debe existir).
 
-**Estado de las pruebas (16-nov-2026):** 215 unitarias, `proyectos` y `conversacion` en verde. (Antes `conversacion` fallaba 1 comprobación: la prueba suponía que había tareas, pero tus 6 pendientes son suscripciones, que no cuentan como tareas; ahora acepta «No tiene tareas pendientes» cuando no hay.)
+**Estado de las pruebas (16-nov-2026):** 217 unitarias, `proyectos` y `conversacion` en verde. (Antes `conversacion` fallaba 1 comprobación: la prueba suponía que había tareas, pero tus 6 pendientes son suscripciones, que no cuentan como tareas; ahora acepta «No tiene tareas pendientes» cuando no hay.)
 
 ## Sin verificar en vivo (lo hace Diego en WP0.7)
 Arranque tras reiniciar el Mac · voz completa por micrófono (y leer el resultado de Claude) · permisos (dictado, Automatización de Spotify, que no se repitan tras reinstalar) · apertura automática de clase (Electiva II, lunes 12:30) · Claude Code con un servidor persistente (queda para WP1.5b por la contención).

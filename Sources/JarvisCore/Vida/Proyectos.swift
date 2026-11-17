@@ -432,6 +432,23 @@ public enum ProjectTalk {
         return titled(name)
     }
 
+    /// El título del texto pegado: «# **FINGEST — CONFIGURACIÓN, RECURSOS…**» → «Fingest». Solo la primera línea con contenido,
+    /// si es un título (empieza con #), y lo que va antes de «—», «–», « - » o «:».
+    public static func headingName(_ text: String) -> String? {
+        guard let first = text.split(whereSeparator: { $0.isNewline }).map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: { !$0.isEmpty }),
+              first.hasPrefix("#") else { return nil }
+        var line = first.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "`", with: "")
+        line = String(line.drop(while: { $0 == "#" || $0 == " " }))
+        for sep in ["—", "–", " - ", ":"] { if let r = line.range(of: sep) { line = String(line[..<r.lowerBound]) } }
+        let name = line.trimmingCharacters(in: CharacterSet(charactersIn: " .,;"))
+        let words = name.split(separator: " ")
+        guard (1...3).contains(words.count), ProjectBook.isValidName(name) else { return nil }
+        let first0 = ProjectBook.key(String(words[0]))
+        guard !nameStops.contains(first0), !notAProject.contains(first0), !teachCues.contains(first0) else { return nil }
+        // «FINGEST» (un título en mayúsculas) → «Fingest»; lo que ya mezcla mayúsculas y minúsculas se deja igual.
+        return name == name.uppercased() ? words.map { $0.prefix(1).uppercased() + $0.dropFirst().lowercased() }.joined(separator: " ") : titled(name)
+    }
+
     /// Una línea que es el nombre de un archivo («FORMATO GUIA DEL PROYECTO … .pdf») no declara el nombre del proyecto.
     private static func looksLikeFileName(_ line: String) -> Bool {
         line.range(of: #"\.(pdf|docx?|xlsx?|pptx?|png|jpe?g|txt|md|zip)\b"#, options: [.regularExpression, .caseInsensitive]) != nil
@@ -454,7 +471,8 @@ public enum ProjectTalk {
         let text = text.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "`", with: "")
         guard !pathRefs(in: text).isEmpty || localURL(in: text) != nil else { return false }
         let spoken = spokenPart(text)
-        return declaredName(spoken) == nil && ProjectBook.words(spoken).contains { nameKeywords.contains($0) }
+        return explicitName(spoken) == nil && headingName(spoken) == nil && declaredName(spoken) == nil
+            && ProjectBook.words(spoken).contains { nameKeywords.contains($0) }
     }
 
     public static let askName = "No entendí cómo se llama el proyecto, señor. Dígame, por ejemplo: «mi proyecto se llama Fingest» y pegue otra vez las rutas."
@@ -490,6 +508,8 @@ public enum ProjectTalk {
             name = known.nombre
         } else if let declared = declaredName(spoken) {
             name = titled(declared)
+        } else if let heading = headingName(spoken) {
+            name = heading
         } else if let last = lastProject, book.proyectos.contains(where: { $0.nombre == last }),
                   local != nil, links.isEmpty, refs.isEmpty, ProjectBook.words(spoken).count <= 6 {
             // Pegaste solo una dirección local («http://localhost:5173/login»): es la del proyecto en el que vas.

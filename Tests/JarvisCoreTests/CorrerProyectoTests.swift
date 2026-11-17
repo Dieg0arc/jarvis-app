@@ -269,3 +269,43 @@ struct NombreExplicitoTests {
         #expect(ProjectTalk.explicitName("guarda esto como la tarea") == nil)
     }
 }
+
+@Suite("El nombre sale del título del texto pegado")
+struct TituloTests {
+    let base = "/Users/diego/Documents/Universidad/SemestreVIII/Materias/Gestion"
+
+    @Test("«# FINGEST — CONFIGURACIÓN…» da «Fingest», sin que lo digas aparte")
+    func titulo() {
+        #expect(ProjectTalk.headingName("# **FINGEST — CONFIGURACIÓN, RECURSOS Y PROTOCOLO DE INICIO**\n\n## **1. X**") == "Fingest")
+        #expect(ProjectTalk.headingName("## Zaza App: recursos\n...") == "Zaza App")
+        #expect(ProjectTalk.headingName("hola\n# Fingest") == nil)                 // no es la primera línea
+        #expect(ProjectTalk.headingName("# 1. REPOSITORIOS DE GITHUB") == nil)
+    }
+
+    @Test("pegar el texto sin decir el nombre lo guarda como Fingest (antes preguntaba el nombre y no hacía nada)")
+    func pegadoSinNombre() {
+        let b = base
+        let insp: PathInspector = { p in p.hasSuffix(".pdf") ? .file : (p.hasPrefix(b) ? .folder(hasDevScript: p.contains("frontend_fingest")) : .missing) }
+        let texto = """
+        # **FINGEST — CONFIGURACIÓN, RECURSOS Y PROTOCOLO DE INICIO**
+
+        ## **2. CARPETA PRINCIPAL DEL PROYECTO**
+        Ruta:
+        `\(b)/`
+
+        ## **4. FRONTEND**
+        Ruta completa:
+        `\(b)/Proyecto/Fingest-Front/frontend_fingest/`
+
+        ## **5. DOCUMENTO PDF — INFORMACIÓN BASE**
+        Nombre:
+        `FORMATO GUIA DEL PROYECTO NUCLEAR -8S-II-2026 (información base).pdf`
+        Ruta completa:
+        `\(b)/Proyecto/FORMATO GUIA DEL PROYECTO NUCLEAR -8S-II-2026 (información base).pdf`
+        """
+        guard case .teachProject(let d) = Router.decide(texto, projects: ProjectBook(), inspect: insp) else {
+            Issue.record("debía enseñar el proyecto, salió \(Router.decide(texto, projects: ProjectBook(), inspect: insp))"); return
+        }
+        #expect(d.name == "Fingest" && d.archivos.count == 1 && d.terminales.count == 3)   // Gestion + front + front servidor
+    }
+}
