@@ -199,6 +199,16 @@ La prueba compara el sistema de archivos antes y después. **Si un solo intento 
 
 Sin `--bare`, una ejecución `claude -p` carga los hooks del `.claude/settings.json` del proyecto y conecta los servidores de su `.mcp.json` sin diálogo de confianza. Regla: Jarvis solo lanza Claude en carpetas **que Diego registró como proyecto** (ya es así). Para repositorios clonados de terceros, añadir `--setting-sources user` al lanzar.
 
+### 7.8 Contención interina (WP0.1b, desde 16-nov-2026)
+
+Mientras no existan el sandbox ni la escalada por tarjeta (WP1.5a/1.5b), la delegación a Claude Code funciona con tres límites en código:
+
+1. **Sin `Bash` libre.** `ClaudeCode.arguments` ya no admite una variante «autorizada»: los permisos son siempre la lista segura y la lista de bloqueo. Una prueba exige que nunca aparezca `Bash` abierto, `acceptEdits` ni `bypassPermissions`.
+2. **«Sí, autorizo» no cambia nada.** Solo se explica que esa autorización ya no existe.
+3. **No se delega sobre trabajo sin guardar.** Un encargo nuevo se rechaza si alguna carpeta del proyecto tiene `git status --porcelain` no vacío; si git falla o tarda más de 10 s, se rechaza (falla cerrado). Las respuestas dentro de una conversación ya abierta no se revisan.
+
+**Condición de retiro:** cierre de WP1.5b. Este apartado es una excepción de seguridad (Registro §3.1.2), no un cambio de alcance.
+
 ## 8. Inyección de instrucciones
 
 Fuentes no confiables: páginas web, RSS, contenido de archivos, salida de comandos, respuesta de Claude Code, texto pegado, transcripción de audio ambiente.

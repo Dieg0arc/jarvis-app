@@ -443,6 +443,8 @@ flowchart LR
 
 ## 10. Voz
 
+> Nota v1.1: SpeechAnalyzer (macOS 26, disponible en el equipo, sin `es-CO`) es candidato para el adaptador `SpeechToText`; ver Investigación §7 y `gates/preflight.md`. Sin otros cambios.
+
 ```mermaid
 flowchart LR
   MIC["Microfono"] --> VPIO["Voice Processing (cancelacion de eco)"]

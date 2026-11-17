@@ -39,7 +39,7 @@
 - **Revisar si:** el proyecto fija macOS 27 como mínimo.
 
 ### ADR-004 · El modelo local se elige con evaluación propia
-- **Estado:** Aceptada (el modelo concreto queda abierto: ver P-1).
+- **Estado:** Aceptada con hardware confirmado (MacBook Air M4, 16 GB, macOS 26.7.1; 16-nov-2026). El modelo concreto lo decide WP1.7a.
 - **Decisión:** se mantiene `qwen3.5:4b` como modelo rápido. Se evalúan `qwen3.5:9b`, `gemma4:e4b` y `gemma4:12b` con la suite propia (precisión de herramientas en español, latencia, memoria). Se adopta **el más pequeño que supere el umbral** (≥ 90 %). Un modelo mayor puede cargarse bajo demanda para tareas no interactivas.
 - **Alternativas:** elegir por rankings públicos; subir directamente a 9B.
 - **Motivo:** los rankings discrepan y ninguno mide este caso. En 16 GB la memoria es el recurso escaso.
@@ -123,7 +123,7 @@
 - **Revisar si:** una tarea de alto valor no tiene otra vía.
 
 ### ADR-016 · El Plan Maestro es la fuente de verdad; `ESTADO.md` solo describe el presente
-- **Estado:** Propuesta (requiere editar `CLAUDE.md` y `ESTADO.md`, fuera del alcance de esta misión).
+- **Estado:** Aceptada (16-nov-2026; aplicada en WP0.3: `CLAUDE.md` obliga a leer el Plan Maestro y `ESTADO.md` se reduce a lo actual).
 - **Decisión:** visión, alcance, arquitectura y fases viven en `docs/`. `ESTADO.md` se reduce a "qué funciona hoy y cómo se prueba". `CLAUDE.md` obliga a leer el Plan Maestro antes de proponer funcionalidades.
 - **Motivo:** `ESTADO.md` tiene 35 KB y cifras que se contradicen entre secciones.
 
@@ -131,6 +131,18 @@
 - **Estado:** Aceptada.
 - **Decisión:** `JarvisCore`, `JarvisStore`, la app y `JarvisSelfTest`. Voz y sistema siguen como carpetas de la app hasta que el tiempo de compilación o el aislamiento de pruebas justifiquen separarlos.
 - **Motivo:** evitar abstracciones que no pagan su costo.
+
+### ADR-018 · Uso personal exclusivo: licencias no comerciales admitidas con etiqueta
+- **Estado:** Aceptada (16-nov-2026).
+- **Decisión:** se admiten componentes de licencia no comercial (Phonon en español, modelos de openWakeWord, XTTS). Cada uno lleva etiqueta `NC` en la Investigación y vive detrás de un protocolo, de modo que revertir cueste un adaptador. XTTS sigue fuera del camino por defecto por **memoria**, no por licencia.
+- **Motivo:** Diego usa Jarvis solo para sí mismo; sin comercialización prevista. «No prevista» no es «nunca».
+- **Revisar si:** aparece un plan de distribución o de ingresos.
+
+### ADR-019 · macOS 26 como versión mínima
+- **Estado:** Propuesta (se decide al iniciar F3, con los datos del bake-off de dictado).
+- **Decisión propuesta:** subir el *deployment target* de macOS 14 a 26.
+- **A favor:** elimina rutas duales de dictado (`SFSpeechRecognizer` y SpeechAnalyzer) y guardas `@available`; habilita SpeechAnalyzer y Foundation Models sin guardas. **En contra:** ata el proyecto a 26.x; irrelevante con un solo Mac.
+- **Revisar si:** se cambia de equipo o se planea distribuir.
 
 ## 3. Procedimiento de control de cambios
 
@@ -174,15 +186,15 @@ Una idea "impresionante" que se usaría una vez al mes va al final, sea cual sea
 
 | # | Decisión | Por qué importa | Opción recomendada |
 |---|---|---|---|
-| **P-1** | **Versión de macOS y RAM del Mac** | Decide el modelo (4B vs 9B), si se puede usar el dictado nuevo de Apple (macOS 26+) y los Atajos de macOS 27 | Es un dato, no una preferencia: se necesita para cerrar ADR-004 y ADR-009 |
+| **P-1** | ~~Versión de macOS y RAM del Mac~~ | **CERRADA 16-nov-2026:** macOS 26.7.1 (25G241), MacBook Air M4, 16 GB. Dictado nuevo y Foundation Models disponibles; `LanguageModel` y Atajos de macOS 27, no | Dato confirmado |
 | **P-2** | Voz por defecto: ¿seguir con Álvaro en línea o pasar a una voz local? | Privacidad, fragilidad y latencia frente a un timbre que Diego ya eligió | Prueba de escucha a ciegas con cuatro candidatos; local si alguno convence |
 | **P-3** | ¿Jarvis puede escribir en el Calendario (con aprobación)? | Hoy la regla es solo lectura; sin esto, "organízame el día" solo propone | Sí, únicamente en un calendario propio "Jarvis", con tarjeta |
-| **P-4** | ¿Uso personal para siempre o producto a futuro? | Determina si importan las licencias no comerciales (XTTS, Phonon en español, modelos de openWakeWord) y los clones de voz | Asumir "producto posible": preferir licencias limpias cuando el costo sea similar |
-| **P-5** | Suscripción de Claude: ¿se considera "herramienta que ya tengo"? | La delegación de código depende de ella | Sí, como opcional; Jarvis no debe requerirla |
-| **P-6** | Migración de datos fuera de `openjarvis-local` | Mueve `vida.json`, `routine.json`, `proyectos.json`, voces | Sí, con copia y sin borrar el origen |
-| **P-7** | Nivel de proactividad por defecto | Cuánto interrumpe Jarvis | "Solo avisar" |
-| **P-8** | Tratamiento ("señor") e identidad "Ultron" de la voz | Coherencia del personaje; "Ultron" y el timbre de película son propiedad de terceros | Mantener el tratamiento; nombre e identidad de voz propios si algún día se distribuye |
-| **P-9** | Copia de seguridad de la base de datos | La memoria será valiosa y vive fuera de git | Copia local cifrada periódica; nube solo si Diego lo pide |
+| **P-4** | ~~¿Uso personal o producto a futuro?~~ | **CERRADA 16-nov-2026:** uso personal y privado, sin comercialización prevista → ADR-018 (licencias NC admitidas con etiqueta) | Dato confirmado |
+| **P-5** | Suscripción de Claude: ¿se considera "herramienta que ya tengo"? | La delegación de código depende de ella | **Default asumido (si no se contesta):** Sí, como opcional; Jarvis no debe requerirla |
+| **P-6** | Migración de datos fuera de `openjarvis-local` | Mueve `vida.json`, `routine.json`, `proyectos.json`, voces | **Default asumido (si no se contesta):** Sí, con copia y sin borrar el origen |
+| **P-7** | Nivel de proactividad por defecto | Cuánto interrumpe Jarvis | **Default asumido (si no se contesta):** "Solo avisar" |
+| **P-8** | Tratamiento ("señor") e identidad "Ultron" de la voz | Coherencia del personaje; "Ultron" y el timbre de película son propiedad de terceros | **Default asumido (si no se contesta):** Mantener el tratamiento; nombre e identidad de voz propios si algún día se distribuye |
+| **P-9** | Copia de seguridad de la base de datos | La memoria será valiosa y vive fuera de git | **Default asumido (si no se contesta):** Copia local cifrada periódica; nube solo si Diego lo pide |
 
 ## 5. Registro de ideas (aparcadas con evaluación)
 
@@ -209,6 +221,7 @@ Estas ideas ya estaban anotadas en `ESTADO.md` o surgieron en la auditoría. Est
 | Versión | Fecha | Cambio |
 |---|---|---|
 | 1.0 | 2026-11-16 | Primera versión: auditoría, investigación, arquitectura objetivo, fases 0–8, ADR-001 a ADR-017 |
+| 1.1 | 2026-11-16 | Delta v1.1 (WP0.3): hardware confirmado (P-1, P-4 cerradas); ADR-004 y ADR-016 aceptadas; ADR-018 (uso personal, licencias NC) y ADR-019 (macOS 26 mínimo, propuesta); suite de evaluación ≥ 100 casos; G13 (carga real); WP0.1b y WP0.8; compuertas H1a/H1; fechas de compromiso; preflight en `docs/gates/preflight.md` |
 
 ## 7. Plantilla de ADR
 

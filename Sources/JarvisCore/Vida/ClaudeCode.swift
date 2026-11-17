@@ -18,7 +18,7 @@ public enum ClaudeCode {
         "Bash(rm:*)", "Bash(rmdir:*)", "Bash(sudo:*)", "Bash(git push:*)", "Bash(git commit:*)", "Bash(git reset:*)",
         "Bash(git checkout:*)", "Bash(git clean:*)", "Bash(git rebase:*)", "Bash(git stash:*)",
     ]
-    // CONTENCIÓN INTERINA (WP0.1b, 17-nov-2026): ya no existe el «sí, autorizo» que abría `Bash` libre. Los permisos de Claude
+    // CONTENCIÓN INTERINA (WP0.1b, 16-nov-2026): ya no existe el «sí, autorizo» que abría `Bash` libre. Los permisos de Claude
     // son SIEMPRE los de arriba. Se retira al cerrar el WP1.5b (escalada por tarjeta con comando exacto y sandbox).
     public static let maxBudgetUSD = 3
     /// Una conversación con Claude se retoma si es de hace menos de esto.

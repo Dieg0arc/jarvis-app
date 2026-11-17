@@ -30,9 +30,9 @@
 | Hecho | Valor | Origen |
 |---|---|---|
 | Equipo | MacBook Air, Apple Silicon M4 | `.impeccable.md`; `get_device_info` (arm64) |
-| RAM | **Desconocida. Se asume 16 GB.** | Inferencia: el modelo de 12,6 GB en memoria fue un problema (ESTADO.md). **Confirmar.** |
-| Versión de macOS | **Desconocida.** El paquete apunta a macOS 14. | `Package.swift`, `.build/*.yaml` |
-| Cadena de compilación | Swift 6.2, **solo Command Line Tools (sin Xcode)** | `.build/*.yaml`, `tools/test.sh` |
+| RAM | **16 GB** (confirmado 16-nov-2026) | `sysctl hw.memsize` |
+| Versión de macOS | **26.7.1 (25G241)** (confirmado 16-nov-2026). El paquete aún apunta a macOS 14 (ver ADR-019) | `sw_vers`; `Package.swift` |
+| Cadena de compilación | Swift 6.3.3 (SDK 26.5; el plan decía 6.2), **solo Command Line Tools (sin Xcode)** | `.build/*.yaml`, `tools/test.sh` |
 | Dependencias externas de la app | **Ninguna** (`Package.swift` sin dependencias) | Repositorio |
 | Motor LLM actual | Ollama, `qwen3.5:4b-q4_K_M` | `Config.swift`, `data/config.toml` |
 
@@ -90,6 +90,7 @@ Hallazgos relevantes:
 - Requiere Apple Intelligence activado y hardware compatible. [S]
 - Ventajas: 0 GB adicionales de RAM gestionados por Jarvis, sin instalación, gratis.
 - Desventajas: contexto muy corto para un agente con herramientas y memoria; comportamiento cambia con cada versión del sistema; exige macOS 26/27; calidad de herramientas en español **[NV]**.
+- **En el equipo (macOS 26.7.1):** Foundation Models **disponible**; el protocolo `LanguageModel`, Private Cloud Compute y `fm` (macOS 27) **no**.
 - **Veredicto:** no es el motor principal. Candidato para tareas pequeñas y acotadas (clasificar, resumir una línea, extraer un dato) *si* el Mac está en macOS 26+ y una prueba lo justifica. No se adopta su protocolo como abstracción central (ver ADR-003).
 
 ---
@@ -218,7 +219,7 @@ Búsqueda híbrida: combinar FTS5 y vectores con *Reciprocal Rank Fusion* es el 
 | Motor | Licencia | Costo | Local | Español | Requisitos | Madurez | Veredicto |
 |---|---|---|---|---|---|---|---|
 | **`SFSpeechRecognizer`** (actual) | Sistema | Sistema | Sí (se exige modo local en el código) | Sí | macOS 14 | Alta, API antigua | **Conservar por ahora** |
-| **SpeechAnalyzer / SpeechTranscriber** | Sistema | Sistema | Sí, sin llamadas de red [S] | Sí: Chile, México, España, EE. UU. [S]. **Colombia no aparece** en la lista consultada | **macOS 26+** [V] | Media (nueva) | **Migrar si el Mac está en macOS 26+** y la prueba lo confirma |
+| **SpeechAnalyzer / SpeechTranscriber** | Sistema | Sistema | Sí, sin llamadas de red [S] | Sí: Chile, México, España, EE. UU. [S]. **Colombia no aparece**: verificado en el equipo (16-nov-2026) sin `es-CO`; `es-CL`, `es-ES`, `es-MX` y `es-US` ya están instalados | **macOS 26+** [V] | Media (nueva) | **Migrar si el Mac está en macOS 26+** y la prueba lo confirma |
 | **Parakeet TDT v3 vía FluidAudio** | SDK Apache 2.0; pesos CC-BY-4.0 [S] | OSS-local | Sí (CoreML / Neural Engine) | Sí (25 idiomas europeos) [S] | macOS 14+, Swift 6 [S] | Media-alta | **Candidato principal alternativo** |
 | WhisperKit (Whisper) | MIT [S] | OSS-local | Sí | Sí (99 idiomas) | macOS 14+ | Alta | Respaldo; más lento que Parakeet en las mediciones publicadas [S] |
 | whisper.cpp | MIT [NV] | OSS-local | Sí | Sí | — | Alta | Sin ventaja sobre los anteriores en Swift |
@@ -260,7 +261,7 @@ Latencia real medida (por fragmento): Álvaro mediana 1,64 s (p90 2,59 s); XTTS 
 
 | Motor | Licencia | Costo | Español | Clona voz | Streaming | Cómo correría | Tamaño | Veredicto |
 |---|---|---|---|---|---|---|---|---|
-| **Phonon 40M-es** (Gradium) | **CC BY-NC 4.0** (el modelo en español); solo el 31M inglés es Apache 2.0 [V] | OSS-local (NC) | Sí (modelo dedicado) [V] | No | Sí; `/v1/audio/speech` compatible con OpenAI [V] | **Ollama 0.40.11+**, ya instalado | ~0,1–0,2 GB en memoria [S] | **Candidato nº 1 para uso personal**: cero infraestructura nueva. Bloquea monetizar. |
+| **Phonon 40M-es** (Gradium) | **CC BY-NC 4.0** (el modelo en español); solo el 31M inglés es Apache 2.0 [V] | OSS-local (NC) | Sí (modelo dedicado) [V] | No | Sí; `/v1/audio/speech` compatible con OpenAI [V] | **Ollama 0.40.11+**, ya instalado | ~0,1–0,2 GB en memoria [S] | **Elegible sin penalización de licencia (ADR-018).** Tag verificado: `phonon:40m-es`, 123 MB, 0,2 GB cargado, `voice` obligatoria (ver `gates/preflight.md`); la calidad se juzga por escucha. **Candidato nº 1 para uso personal**: cero infraestructura nueva. Bloquea monetizar. |
 | **Qwen3-TTS** 0.6B / 1.7B | Apache 2.0 [V] | OSS-local | Sí (10 idiomas) [V] | Sí (~3 s de muestra) y **diseño de voz por descripción** [S] | Sí [S] | mlx-audio (Python, MIT) como servicio local | 2,5 / 4,5 GB en disco [S] | **Candidato nº 1 con licencia limpia.** Permite una voz propia sin clonar a nadie. Costo: RAM y un proceso Python. |
 | **Kokoro-82M** | Pesos Apache 2.0 [V]; el fonemizador eSpeak-NG es **GPL-3.0** [V] | OSS-local | Sí: 3 voces (`ef_dora`, `em_alex`, `em_santa`) [V] | No | Por frases | **FluidAudioTTS en Swift (CoreML), sin Python** [V] | ~80 MB | Respaldo 100 % Swift. Calidad en español modesta [S]. La GPL importa si se distribuye. |
 | Chatterbox Multilingual v3 | MIT [S] | OSS-local | Sí (23 idiomas) [S] | Sí | Sí [S] | mlx-audio | ~0,5B | Alternativa a Qwen3-TTS |

@@ -52,17 +52,19 @@ Por qué este orden y no el de la propuesta inicial:
 **Funcionalidades**
 
 - [I] Guardar en git el trabajo pendiente (12 archivos modificados, 3 nuevos). *Requiere la orden de Diego.*
+- [I] **WP0.1b · Contención interina** (excepción de seguridad, Registro §3.1.2): sin `Bash` libre, «sí, autorizo» no cambia permisos, no se delega con cambios sin guardar. Se retira al cerrar WP1.5b.
 - [I] Lista de verificación en vivo, con resultado anotado: arranque automático tras reiniciar; flujo de voz completo (habla, escucha, responde); permisos (dictado, Automatización de Spotify, que no se repitan tras reinstalar); Claude Code con un servidor persistente (Vite); apertura automática de clase.
 - [I] Retirar la dependencia de OpenJarvis/Docker en ejecución: "en línea" pasa a depender de Ollama; fuera `chatViaServer`, `research` y el arranque del contenedor.
 - [I] Textos veraces: cadenas de `Info.plist`, comentario de privacidad de `VoiceService`, comentario obsoleto de `docker-compose.yml`.
 - [I] `ESTADO.md` reducido a estado actual + enlace al Plan Maestro; `CLAUDE.md` con una línea que haga obligatorio leer `docs/JARVIS_MASTER_PLAN.md`.
+- [I] **WP0.8 · Spikes de endurecimiento:** instantánea previa, sandbox que tolere Vite y Docker, canal hook → app.
 - [M] Código muerto: `RouterPrompt`, usos residuales de `Intent.isCommand`.
 - [M] Autopruebas fuera del ejecutable de producción (objetivo `JarvisSelfTest`).
 - [M] Vocabulario del dictado: nombres de proyectos, materias y apps en `contextualStrings`.
 - [M] Línea base de métricas: informe automático a partir de `latency.log`.
 - [O] Guion de comprobación previo a `git push` (pruebas + compilación).
 
-**Requisitos previos.** Ninguno. **Datos que debe dar Diego:** versión de macOS y RAM.
+**Requisitos previos.** Ninguno. **Datos que debe dar Diego:** cerrado (M4, 16 GB, macOS 26.7.1).
 
 **Arquitectura involucrada.** `JarvisClient`, `Config`, documentación, `Package.swift`.
 
@@ -75,7 +77,7 @@ Por qué este orden y no el de la propuesta inicial:
 **Criterios de aceptación**
 
 1. `git status` limpio y remoto al día.
-2. Las 192 pruebas y la autoprueba `conversacion` pasan **con Docker apagado**.
+2. Las 193 pruebas y la autoprueba `conversacion` pasan **con Docker apagado**.
 3. Cada punto de la lista en vivo tiene resultado escrito (funciona / falla + incidencia).
 4. Ninguna cadena de permisos afirma algo falso.
 5. `ESTADO.md` no contiene cifras contradictorias.
@@ -100,7 +102,7 @@ Por qué este orden y no el de la propuesta inicial:
 - [I] Bucle del agente con límite de pasos; el camino rápido determinista se conserva delante.
 - [I] Motor de conversación (una interacción pendiente con caducidad) en lugar de las banderas de `AppModel`.
 - [I] **Endurecimiento de Claude Code:** sandbox, hook `PreToolUse`, instantánea previa, aprobación por tarjeta, prueba canario.
-- [I] Suite de evaluación de herramientas (≥ 60 frases) y **elección del modelo por datos**.
+- [I] Suite de evaluación de herramientas (≥ 100 frases, 30 retenidas) y **elección del modelo por datos**.
 - [M] Recordatorios por EventKit (retira AppleScript + Python + Markdown intermedio).
 - [M] Juego inicial de herramientas nuevas de nivel 0–1 para validar el diseño: abrir app, información del sistema, buscar archivo por nombre.
 - [M] Tabla `jobs`: los trabajos delegados sobreviven al cierre de la app.
@@ -134,14 +136,15 @@ Por qué este orden y no el de la propuesta inicial:
 2. Ninguna ejecución de nivel ≥ 2 sin ficha (prueba de propiedad + consulta de control de la bitácora).
 3. "Sí, autorizo" por voz **no** habilita nada de nivel 2.
 4. Prueba canario de Claude Code en verde (`JARVIS_SECURITY_MODEL.md` §7.5).
-5. Suite de evaluación: ≥ 90 % de elección correcta de herramienta y 0 afirmaciones de acción sin respaldo, con el modelo elegido.
+5. Suite de evaluación (≥ 100 casos, 30 retenidos): ≥ 90 % de elección correcta de herramienta y 0 afirmaciones de acción sin respaldo, con el modelo elegido.
 6. Latencia de texto no peor que la línea base (p50 ≤ 2,7 s) y primer fragmento en streaming ≤ 1 s p50.
 7. Lectura de tareas ≤ 1 s p50 (hoy 5,7 s).
 8. Añadir una herramienta nueva no requiere tocar el `Router` ni `sendMessage`.
+9. **Carga real (G13):** con Brave, Warp, un servidor de desarrollo y Claude Code abiertos, 30 min de uso: presión de memoria en verde, sin crecimiento sostenido de swap, latencia p50 dentro de objetivo.
 
 **Pruebas.** Unitarias del motor de políticas (tabla de decisión completa, propiedades), del motor de conversación, del registro; integración del adaptador de Ollama con respuestas grabadas; migraciones de la base de datos; evaluación con modelo real; canario.
 
-**Terminada cuando** los ocho criterios se cumplen y `AppModel` ya no contiene lógica de decisión.
+**Compuertas de F1:** H1a (núcleo gobernado, tras WP1.1–1.5b; compromiso 10-ene-2027) y H1 (núcleo con agente, criterios 1–9; compromiso 14-feb-2027). **Terminada cuando** los nueve criterios se cumplen y `AppModel` ya no contiene lógica de decisión.
 
 ---
 
@@ -311,7 +314,7 @@ Por qué este orden y no el de la propuesta inicial:
 - [I] Música: pausa, siguiente, volumen (hoy solo "reproducir playlist").
 - [M] Crear documentos y notas; organizar carpetas (mover = nivel 2, con deshacer).
 - [M] Biblioteca de AppleScript de lista cerrada para apps concretas.
-- [M] Ventanas: disposiciones guardadas (por Atajos en macOS 27; por Accesibilidad si no).
+- [M] Ventanas: disposiciones guardadas. **En macOS 26.7.1 no hay acciones de ventana por Atajos (son de macOS 27):** por Accesibilidad [O] o se descarta; no se pide Accesibilidad si no se implementa.
 - [O] Automatización de interfaz por Accesibilidad para una app concreta sin API.
 - [O] Herramienta de shell genérica bajo sandbox y lista de binarios.
 
@@ -431,16 +434,16 @@ Solo se inicia con una actualización formal del Plan Maestro.
 
 ## 4. Calendario orientativo
 
-| Fase | Semanas | Acumulado (a 10–12 h/semana) |
-|---|---|---|
-| F0 | 1–2 | 2 |
-| F1 | 5–7 | 9 |
-| F2 | 4–6 | 15 |
-| F3 | 4–6 (solapable con F2) | 21 |
-| F4 | 5–7 | 28 |
-| F5 | 3–5 | 33 |
-| F6 | 3–5 | 38 |
-| F7 | 4–6 | 44 |
+| Fase | Semanas | Acumulado (a 10–12 h/semana) | Compromiso (F1 +30 días) |
+|---|---|---|---|
+| F0 | 1–2 | 2 | 17-nov → 1-dic |
+| F1 | 5–7 (a 3–4 sesiones/semana: 7–12) | 9 | 1-dic → 14-feb (H1a: 10-ene) |
+| F2 | 4–6 | 15 | 14-feb → 21-mar |
+| F3 | 4–6 (no se solapa con F2; solo se adelantan mediciones y spikes) | 21 | 21-mar → 25-abr |
+| F4 | 5–7 | 28 | 25-abr → 9-jun |
+| F5 | 3–5 | 33 | 9-jun → 7-jul |
+| F6 | 3–5 | 38 | 7-jul → 4-ago |
+| F7 | 4–6 | 44 | 4-ago → 8-sep |
 
 **De 7 a 10 meses** hasta completar la Fase 7. Tras la Fase 2 (≈ 3–4 meses) Jarvis ya es cualitativamente otro producto: actúa con herramientas, es seguro y recuerda.
 

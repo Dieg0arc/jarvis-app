@@ -1,6 +1,6 @@
 # JARVIS · Plan Maestro
 
-**Versión 1.0 — 16 de noviembre de 2026**
+**Versión 1.1 — 16 de noviembre de 2026** (delta v1.1: datos confirmados; ver [`JARVIS_EXECUTION_PLAN.md`](JARVIS_EXECUTION_PLAN.md) §2)
 **Estado:** referencia obligatoria para todo el desarrollo. Cambiarlo exige el procedimiento de [`JARVIS_DECISION_LOG.md`](JARVIS_DECISION_LOG.md) §3.
 
 Documentos complementarios (profundizan; no repiten):
@@ -12,6 +12,7 @@ Documentos complementarios (profundizan; no repiten):
 | [`JARVIS_SECURITY_MODEL.md`](JARVIS_SECURITY_MODEL.md) | Amenazas, niveles, motor de políticas, endurecimiento de Claude Code |
 | [`JARVIS_ROADMAP.md`](JARVIS_ROADMAP.md) | Fases con criterios, pruebas, riesgos y tiempos |
 | [`JARVIS_DECISION_LOG.md`](JARVIS_DECISION_LOG.md) | Decisiones (ADR), pendientes, control de cambios |
+| [`JARVIS_EXECUTION_PLAN.md`](JARVIS_EXECUTION_PLAN.md) | Cómo se ejecuta: paquetes de trabajo, compuertas, contrato de sesión, calendario |
 
 **Alcance de la auditoría que sustenta este plan.** Se leyó el repositorio `~/Projects/jarvis-app` (código, pruebas, guiones, `CLAUDE.md`, `ESTADO.md`, historial de git) y la parte técnica de `~/Projects/openjarvis-local` (guiones, Docker, servidor de voz, registro de latencias). **No** se abrieron `vida.json`, `.env`, `data/` ni `vault/`. **No** se pudo leer la memoria de Claude Code (`~/.claude/projects/-Users-diego/memory/`): es una ubicación protegida. **No** se ejecutó la suite de pruebas: el recuento (192) es de declaraciones `@Test` en el código.
 
@@ -114,7 +115,7 @@ Si falla una, va al registro de ideas o se descarta.
 ## 5. Perfil de usuario
 
 - **Diego**, 20 años, estudiante de Ingeniería de Software y desarrollador. Único usuario.
-- **Equipo:** MacBook Air con Apple Silicon M4. RAM y versión de macOS **por confirmar** (se asume 16 GB).
+- **Equipo:** MacBook Air con Apple Silicon M4, **16 GB de RAM, macOS 26.7.1 (25G241)**. Confirmado el 16-nov-2026. Uso personal y privado; sin comercialización prevista (ADR-018).
 - **Entorno de trabajo:** Warp, Brave, Claude Code, proyectos web (front y back, servidores de desarrollo, Docker en algunos), Spotify.
 - **Contexto vital:** universidad (Moodle, Q10, materias con horario), gimnasio, suscripciones, vehículo.
 - **Momentos de uso:** al empezar el día, durante el trabajo (Jarvis abierto de fondo), a veces de noche.
@@ -431,7 +432,7 @@ Completa en `JARVIS_TECHNOLOGY_RESEARCH.md`, con licencia, costo, límites, requ
 8. **Las reglas de permisos por texto de Claude Code no son una frontera de seguridad** según su propia documentación; el sandbox del sistema operativo y los hooks sí lo son.
 9. **Claude Code no está en el plan gratuito.** Es una dependencia de pago que debe ser opcional.
 10. **Los niveles gratuitos de la nube cambian**: un proveedor relevante retiró el suyo en 2026.
-11. **Apple ofrece dictado local nuevo (macOS 26+) y un modelo del sistema con herramientas**, pero dependen de la versión de macOS del equipo, que no se conoce.
+11. **Apple ofrece dictado local nuevo (macOS 26+) y un modelo del sistema con herramientas, y ambos están disponibles en el equipo (macOS 26.7.1).** SpeechAnalyzer no incluye `es-CO` (sí `es-MX`/`es-US`, instalados); Foundation Models tiene un contexto de ~4K, solo sirve para tareas pequeñas. **No** están disponibles el protocolo `LanguageModel` ni las acciones de ventana de Atajos (macOS 27).
 12. **La escala personal no justifica bases vectoriales**: texto completo de SQLite primero.
 
 ---
@@ -450,7 +451,7 @@ Resumen de las decisiones con alternativas reales. Tablas completas en la Invest
 | Persistencia | SQLite+GRDB · SQLite a mano · SwiftData · JSON | **SQLite + GRDB** | Migraciones y FTS5 |
 | Memoria | Propia · Mem0 · Letta · Graphiti | **Propia** | Sin infraestructura extra |
 | Búsqueda | FTS5 · vectores en SQLite · base vectorial | **FTS5; vectores después** | Suficiente a esta escala |
-| Dictado | Sistema (actual) · SpeechAnalyzer · Parakeet · Whisper | **Actual; cambiar con corpus** | Medición propia |
+| Dictado | Sistema (actual) · SpeechAnalyzer (disponible en 26.7.1; sin `es-CO`) · Parakeet · Whisper | **Actual; cambiar con corpus** | Medición propia |
 | Síntesis | En línea (actual) · XTTS · Phonon · Qwen3-TTS · Kokoro · sistema | **Local; elegir por escucha** | Privacidad, licencia, memoria |
 | Activación | Transcripción · atajo · modelo de palabra clave | **Transcripción + atajo** | Fiabilidad y costo |
 | Fin de turno | Silencio fijo · clasificador | **Clasificador + silencio de respaldo** | Latencia |
@@ -556,7 +557,7 @@ Pipeline y presupuesto de latencia en `JARVIS_ARCHITECTURE.md` §10. Evidencia e
 | Voz | Masculina, natural, en español. Elegida por escucha. Idealmente **propia** (diseñada), no clonada |
 | Silencio | No habla en clase o reunión; "cállate" y "apaga el micrófono" (ya existen) |
 
-**Lo que se retira del camino por defecto:** la voz en línea (pasa a opción explícita con indicador) y XTTS (licencia y memoria).
+**Lo que se retira del camino por defecto:** la voz en línea (pasa a opción explícita con indicador) y XTTS (por memoria; con uso personal exclusivo la licencia ya no es el motivo, ADR-018). Phonon 40M-es es elegible sin penalización de licencia.
 
 **Lo que no se construye:** modelo de voz a voz; escucha permanente (opcional).
 
@@ -739,12 +740,12 @@ Ninguna exige cambiar la arquitectura: entran por adaptadores existentes.
 1. **Nada imprescindible puede requerir un pago recurrente.**
 2. **"Gratis con límites" no es "gratis".** Los servicios con cuota son opcionales y deben poder apagarse sin perder funciones imprescindibles.
 3. **"Gratis no oficial" es deuda.** No puede ser la opción por defecto (caso de la voz actual).
-4. **"Open source no comercial" sirve hoy y bloquea mañana.** Se permite para uso personal, se etiqueta, y se prefiere la alternativa de licencia limpia cuando el costo es parecido.
+4. **"Open source no comercial" sirve hoy y bloquea mañana.** ADR-018: con uso personal exclusivo se admite, con etiqueta `NC` y detrás de un protocolo (revertir cuesta un adaptador). "No prevista" no es "nunca": se revisa si aparece un plan de distribución o de ingresos.
 5. **Lo que Diego ya paga** (Claude) se puede usar, pero como herramienta opcional.
 6. **Toda tecnología lleva su clase de costo** en la Investigación. No se presenta como gratuita una que no lo es para su función principal.
 7. **La arquitectura no depende de proveedores**: cuando haya ingresos, se cambia configuración, no código.
 
-Inventario de licencias que condicionan una eventual monetización:
+Inventario de licencias que condicionan una eventual monetización (hoy admitidas con etiqueta `NC`, ADR-018):
 
 | Componente | Restricción |
 |---|---|
@@ -779,7 +780,7 @@ Inventario de licencias que condicionan una eventual monetización:
 | R15 | Pérdida de la base de datos | Baja | Alto | Copias antes de migrar; exportación; copia cifrada (P-9) |
 | R16 | Fuga de datos personales por el repositorio | Baja | Alto | Repositorio privado; datos fuera de git; limpiar pruebas antes de publicar |
 | R17 | Trabajo sin confirmar se pierde | Media | Medio | Tarea nº 1 |
-| R18 | Licencias bloquean monetizar | Media | Medio | Inventario (§24); preferir licencias limpias |
+| R18 | Licencias bloquean monetizar | **Baja** (uso personal exclusivo, ADR-018) | Medio | Inventario (§24); preferir licencias limpias |
 | R19 | Actualización de macOS rompe permisos o API antiguas | Baja-media | Medio | Certificado fijo; protocolos por motor; `SFSpeechRecognizer` y `sandbox-exec` son API antiguas |
 | R20 | Sobrediseño: construir el núcleo y no llegar a funciones | Media | Medio | Fase 1 migra lo existente; no añade abstracciones sin uso |
 
@@ -835,15 +836,15 @@ Las fechas son orientativas; mandan los criterios de terminado de cada fase.
 
 **Hitos con valor propio:**
 
-| Hito | Al terminar | Qué cambia para Diego |
-|---|---|---|
-| H0 | Fase 0 | Sistema guardado, verificado, sin Docker |
-| H1 | Fase 1 | Jarvis actúa con herramientas; delegar a Claude es seguro; hay historial de todo |
-| H2 | Fase 2 | Jarvis recuerda |
-| H3 | Fase 3 | Se le habla y se le interrumpe con naturalidad |
-| H4 | Fase 4 | "Organízame el día" funciona |
-| H5 | Fases 5–6 | Controla el Mac y coordina trabajo delegado |
-| H6 | Fase 7 | Avisa y prepara sin que se le pida |
+| Hito | Al terminar | Compromiso | Qué cambia para Diego |
+|---|---|---|---|
+| H0 | Fase 0 | 1-dic-2026 | Sistema guardado, verificado, sin Docker |
+| H1 | Fase 1 | 14-feb-2027 (H1a: 10-ene) | Jarvis actúa con herramientas; delegar a Claude es seguro; hay historial de todo |
+| H2 | Fase 2 | 21-mar-2027 | Jarvis recuerda |
+| H3 | Fase 3 | 25-abr-2027 | Se le habla y se le interrumpe con naturalidad |
+| H4 | Fase 4 | 9-jun-2027 | "Organízame el día" funciona |
+| H5 | Fases 5–6 | 4-ago-2027 | Controla el Mac y coordina trabajo delegado |
+| H6 | Fase 7 | 8-sep-2027 | Avisa y prepara sin que se le pida |
 
 **Las primeras cinco tareas** (detalle en `JARVIS_ROADMAP.md` §5):
 
@@ -873,6 +874,7 @@ Los de cada fase están en el Roadmap. Los **globales**, que deben cumplirse sie
 | G10 | Costo recurrente atribuible a Jarvis = 0 | Siempre |
 | G11 | Los textos de permisos y privacidad describen el comportamiento real | F0 |
 | G12 | "Detener todo" detiene todo en menos de 5 s | F1 |
+| G13 | Con Brave, Warp, un servidor de desarrollo y Claude Code abiertos, 30 min de uso: presión de memoria en verde, sin crecimiento sostenido de swap, latencia p50 dentro de objetivo | F1 (H1-9) |
 
 ---
 
@@ -880,12 +882,12 @@ Los de cada fase están en el Roadmap. Los **globales**, que deben cumplirse sie
 
 | Nivel | Qué cubre | Cómo | Estado |
 |---|---|---|---|
-| **Unitarias de lógica pura** | Reglas, fechas, análisis, políticas, memoria, planificador, contexto | Swift Testing sobre `JarvisCore` | Existe (192); crece con cada fase |
+| **Unitarias de lógica pura** | Reglas, fechas, análisis, políticas, memoria, planificador, contexto | Swift Testing sobre `JarvisCore` | Existe (193); crece con cada fase |
 | **De arquitectura** | Fronteras entre módulos; ningún ejecutor fuera del despachador | Pruebas que inspeccionan el código | Existe una; añadir |
 | **De persistencia** | Migraciones, consultas, FTS5 | Base de datos temporal | Fase 1 |
 | **De adaptadores** | Ollama, EventKit, voz | Respuestas grabadas; dobles de prueba | Fase 1 |
 | **Autopruebas de punta a punta** | Flujos completos en modo simulado | `JARVIS_SELFTEST=…` con `JARVIS_SIN_ABRIR` | Existe; ampliar |
-| **Evaluación del modelo** | Elección de herramienta, argumentos, honestidad | Suite fija de ≥ 60 frases en español, con modelo real | **Nueva (tarea 5)** |
+| **Evaluación del modelo** | Elección de herramienta, argumentos, honestidad | Suite fija de ≥ 100 frases en español (30 retenidas, que no se usan para ajustar prompts), con modelo real | **Nueva (tarea 5)** |
 | **Evaluación de memoria** | Recuperación y actualización | 20 preguntas sobre días anteriores | Fase 2 |
 | **Evaluación de voz** | Error de palabras, latencia, interrupción | Corpus de 50 frases; audio pregrabado | Fase 3 |
 | **Seguridad** | Tabla de decisión, propiedades, canario de Claude Code | Automática; en cada actualización de Claude Code | Fase 1 |
@@ -1011,7 +1013,7 @@ Los de cada fase están en el Roadmap. Los **globales**, que deben cumplirse sie
 
 ## Anexo B · Cómo usar este plan en una sesión de desarrollo
 
-1. Leer §1, §2, §6 y la fase en curso en el Roadmap.
+1. Leer §1, §2, §6, la fase en curso en el Roadmap y `JARVIS_EXECUTION_PLAN.md` (contrato de sesión §3 y el paquete de trabajo asignado).
 2. Comprobar las ADR relacionadas con lo que se va a tocar.
 3. Si la petición es una **idea nueva**: rellenar la ficha del Registro §3.2 y dar un veredicto. No construir.
 4. Si la petición está **dentro de la fase**: construir, con pruebas, sin ampliar el alcance.
