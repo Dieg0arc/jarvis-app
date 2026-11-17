@@ -163,13 +163,13 @@ enum ProjectLauncher {
 
     /// Abre una pestaña de Warp en `folder` y escribe `command` (ya autorizado por Diego, tal cual se le mostró). Una línea, sin comillas
     /// sueltas: se escapa para el archivo de Warp.
-    static func openAdHocTerminal(command: String, folder: String) -> Bool {
-        guard ActionTalk.isCommandLike(command), case .folder = inspect(folder) else { return false }
+    static func openAdHocTerminal(command: String, folder: String, name: String = "jarvis_comando") -> Bool {
+        guard ActionTalk.isCommandLike(command) else { return false }
+        if folder != home { guard case .folder = inspect(folder) else { return false } }          // tu carpeta personal vale; otra carpeta tiene que existir y ser tuya
         if simulated { RoutineConfig.abiertoEnPruebas.append("terminal-comando:\(command)"); return true }
         let fm = FileManager.default
         guard fm.fileExists(atPath: "/Applications/Warp.app"), (try? fm.createDirectory(at: warpDir, withIntermediateDirectories: true)) != nil else { return false }
         func esc(_ s: String) -> String { s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") }
-        let name = "jarvis_comando"
         let text = "name = \"\(name)\"\n\n[[panes]]\nid = \"main\"\ntype = \"terminal\"\ndirectory = \"\(esc(folder))\"\ncommands = [\"\(esc(command))\"]\n"
         guard (try? text.write(to: warpDir.appendingPathComponent("\(name).toml"), atomically: true, encoding: .utf8)) != nil else { return false }
         run("/usr/bin/open", ["warp://tab_config/\(name)"])

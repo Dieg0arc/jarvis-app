@@ -40,16 +40,21 @@ extension AppModel {
             }
         }
         let prompt = reply ? ClaudeCode.replyPrompt(clean) : ClaudeCode.firstPrompt(project: project.nombre, request: clean)
-        return startClaude(project, prompt: prompt, grants: [], byVoice: byVoice)
+        return startClaude(project, prompt: prompt, shown: clean, grants: [], byVoice: byVoice)
     }
 
     /// Arranca a Claude (con los comandos que autorizaste, si los hay) y cuenta cómo salió el arranque.
-    private func startClaude(_ project: Proyecto, prompt: String, grants: [String], byVoice: Bool) -> String {
+    private func startClaude(_ project: Proyecto, prompt: String, shown: String, grants: [String], byVoice: Bool) -> String {
         let runner = ClaudeRunner.shared
         runner.awaitingReply = nil
-        let started = runner.start(project: project, prompt: prompt, grants: grants) { [weak self] result, stopped in
-            self?.claudeFinished(project.nombre, result, stopped: stopped, byVoice: byVoice)
-        }
+        beginClaudeLive(project.nombre, shown: shown, prompt: prompt)
+        let name = project.nombre
+        let started = runner.start(project: project, prompt: prompt, grants: grants, onEvent: { [weak self] event in
+            self?.claudeEvent(name, event)
+        }, done: { [weak self] result, stopped in
+            self?.claudeFinished(name, result, stopped: stopped, byVoice: byVoice)
+        })
+        if started != .started { endClaudeLive(name, remove: true) }
         switch started {
         case .started:
             UserDefaults.standard.set(project.nombre, forKey: Self.lastProjectKey)
@@ -69,13 +74,15 @@ extension AppModel {
     func authorizeClaude(_ name: String, commands: [String]) -> String {
         guard let project = ProjectsFile.load()?.proyectos.first(where: { $0.nombre == name }) else { return "No encuentro el proyecto «\(name)», señor." }
         if ClaudeRunner.shared.isRunning(name) { return "Claude sigue trabajando en «\(name)», señor." }
-        return "Autorizado, señor. " + startClaude(project, prompt: ClaudeCode.grantPrompt(commands), grants: commands, byVoice: voice.active)
+        return "Autorizado, señor. " + startClaude(project, prompt: ClaudeCode.grantPrompt(commands), shown: "Autorizo estos comandos: \(commands.joined(separator: "; "))", grants: commands, byVoice: voice.active)
     }
 
     /// Claude terminó: se cuenta en el chat y, si estás hablando con Jarvis, por voz. Queda esperando tu respuesta.
     private func claudeFinished(_ project: String, _ result: ClaudeCode.Result?, stopped: Bool, byVoice: Bool) {
-        if stopped { return }                       // ya se dijo «lo detuve»
+        endClaudeLive(project)
+        if stopped { ClaudeLog.append("━━━━ DETENIDO POR USTED ━━━━", project: project); return }          // ya se dijo «lo detuve»
         guard let result else {
+            ClaudeLog.append("━━━━ CLAUDE SE CORTÓ (sin respuesta) ━━━━", project: project)
             chat.append(ChatMessage(role: .assistant, text: "Claude no respondió en «\(project)», señor: se cortó o tardó demasiado."))
             return
         }
@@ -138,6 +145,48 @@ extension AppModel {
         default:
             return false
         }
+    }
+
+    // MARK: Claude en vivo (chat + pestaña de Warp)
+
+    /// Cuando Claude arranca: en el chat aparece qué le dijo Jarvis y, debajo, sus pasos en vivo; en el registro queda TODO (el mensaje
+    /// completo y cada respuesta), y se abre una pestaña de Warp que lo muestra. Solo se escribe: nunca se lee en voz alta.
+    func beginClaudeLive(_ project: String, shown: String, prompt: String) {
+        ClaudeLog.append(ClaudeCode.logHeader(project: project, prompt: prompt), project: project)
+        _ = ClaudeLog.openLive(project: project)
+        let msg = ChatMessage(role: .assistant, text: ClaudeCode.liveText(project: project, said: shown, lines: [], finished: false), silent: true)
+        chat.append(msg)
+        claudeLive[project] = (msg.id, shown, [])
+    }
+
+    /// «Muéstrame lo que hace Claude»: abre la pestaña de Warp con la conversación en vivo.
+    func showClaude(_ named: Proyecto?) -> String {
+        let runner = ClaudeRunner.shared
+        guard let book = ProjectsFile.load() else { return Self.unreadable }
+        let last = UserDefaults.standard.string(forKey: Self.lastProjectKey)
+        let name = named?.nombre ?? runner.runningNames.first ?? runner.awaitingReply ?? last ?? (book.proyectos.count == 1 ? book.proyectos[0].nombre : nil)
+        guard let name else { return "¿De qué proyecto, señor? Dígame, por ejemplo: «muéstrame lo que hace Claude en Fingest»." }
+        guard ClaudeLog.openLive(project: name, force: true) else { return "No pude abrir Warp, señor. Revise que esté instalado." }
+        return "Listo, señor. Abrí en Warp lo que Claude hace en «\(name)»: ahí ve en vivo cada cosa que Jarvis le dice y cada respuesta suya. Para intervenir, dígame «para a Claude» o «dile a Claude que…»."
+    }
+
+    /// Un paso de Claude: va al registro completo y al mensaje en vivo del chat.
+    func claudeEvent(_ project: String, _ event: ClaudeCode.StreamEvent) {
+        if let line = ClaudeCode.logLine(event) { ClaudeLog.append(line, project: project) }
+        guard var live = claudeLive[project], let line = ClaudeCode.liveLine(event) else { return }
+        live.lines.append(line)
+        claudeLive[project] = live
+        if let i = chat.firstIndex(where: { $0.id == live.id }) {
+            chat[i].text = ClaudeCode.liveText(project: project, said: live.said, lines: live.lines, finished: false)
+        }
+    }
+
+    /// Claude terminó (o no arrancó): el mensaje en vivo queda como registro de lo que hizo.
+    func endClaudeLive(_ project: String, remove: Bool = false) {
+        guard let live = claudeLive.removeValue(forKey: project) else { return }
+        guard let i = chat.firstIndex(where: { $0.id == live.id }) else { return }
+        if remove { chat.remove(at: i); return }
+        chat[i].text = ClaudeCode.liveText(project: project, said: live.said, lines: live.lines, finished: true)
     }
 
     /// «¿Cómo va el proyecto?» mientras Claude trabaja: se contesta con el estado real, no con una improvisación del modelo.

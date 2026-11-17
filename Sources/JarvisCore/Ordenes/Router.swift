@@ -41,6 +41,8 @@ public enum Router {
         case runProject(Proyecto?)
         /// «¿Qué proyectos tienes?» / «¿tienes uno llamado Fingest?»: responde el código con lo guardado (texto ya armado).
         case projectsInfo(String)
+        /// «Muéstrame lo que hace Claude»: abre la pestaña de Warp con la conversación en vivo.
+        case showClaude(Proyecto?)
         /// «Haz git pull en front y backend» / «sincroniza con GitHub»: Jarvis lo hace él mismo con git (solo avance rápido, sin pisar nada).
         case syncRepos(Proyecto?, only: String?)
         /// «Abre Spotify»: una app de este Mac. Se pregunta antes de abrirla.
@@ -160,6 +162,9 @@ public enum Router {
             if musicWords.contains(where: { t.contains(" \($0) ") }) { return .cantDo }
             return .createTask(hasTitle: creationTitle(text) != nil)
         }
+
+        // 3--) «Muéstrame lo que hace Claude» / «¿qué le dices a Claude?»: abre la conversación en vivo (antes que «dile a Claude…»).
+        if ProjectTalk.asksToSeeClaude(text) { return .showClaude(projects.find(in: text)) }
 
         // 3-) «Haz git pull en el front y el back», «dile a Claude que haga git pull», «sincroniza con GitHub»: lo hace Jarvis directo.
         if !isQuestion || isPolite, ProjectTalk.wantsSync(text) {

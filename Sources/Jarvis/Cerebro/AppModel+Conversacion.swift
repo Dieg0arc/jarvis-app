@@ -159,7 +159,7 @@ extension AppModel {
         if case .news = route { opensSomething = true }
         if case .newsAsk = route { opensSomething = true }      // «novedades del gym» no es «¿qué me toca en el gym?»
         switch route {                                          // tus proyectos tampoco son preguntas de la libreta
-        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .runCommand, .syncRepos, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
+        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
         default: break
         }
         if !opensSomething, let book = liveLife, let a = LifeAnswers.answer(q, now: now, book: book) {
@@ -217,6 +217,8 @@ extension AppModel {
             say(claudeStop())
         case .askProjectName:
             say(ProjectTalk.askName)
+        case .showClaude(let project):
+            say(showClaude(project))
         case .syncRepos(let project, let only):
             say(syncRepos(project, only: only))
         case .openApp(let name):

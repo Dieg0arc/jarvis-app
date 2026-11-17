@@ -40,6 +40,8 @@ final class AppModel: ObservableObject {
     var pendingAuth: PendingAuthorization?
     /// Encargos para Claude que llegaron mientras trabajaba: se le pasan uno por uno cuando termina (no se pierden).
     var claudeQueue: [String: [String]] = [:]
+    /// El mensaje del chat con el avance de Claude en vivo (uno por proyecto) y sus pasos.
+    var claudeLive: [String: (id: UUID, said: String, lines: [String])] = [:]
     /// La rutina hablada (tu día, «¿con qué comenzamos?», novedades) ya se hizo desde que abriste la app.
     var spokenDayDone = false
     /// Tu libreta personal: cobros, clases, gimnasio (ver AppModel+Vida.swift). Nil si no hay vida.json.

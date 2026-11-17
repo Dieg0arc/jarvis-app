@@ -765,6 +765,17 @@ public enum ProjectTalk {
         return "Tengo guardado\(names.count > 1 ? "s" : ""): \(list)."
     }
 
+    // MARK: «Muéstrame lo que hace Claude»
+
+    /// «Muéstrame lo que hace Claude», «quiero ver a Claude», «abre el registro de Claude», «¿qué le dices a Claude?».
+    public static func asksToSeeClaude(_ text: String) -> Bool {
+        let t = " " + ProjectBook.words(text).joined(separator: " ") + " "
+        guard t.contains(" claude ") else { return false }
+        return [" muestrame ", " ensename ", " quiero ver ", " dejame ver ", " ver lo que ", " ver a claude ", " abre el registro ", " abreme el registro ", " abre la ventana de claude ",
+                " que le dices ", " que le dijiste ", " que te responde ", " que te dice claude ", " que te contesta ", " que le pides ", " que le pediste ",
+                " transcripcion de claude ", " registro de claude ", " lo que hace claude ", " lo que le dices a claude ", " lo que le dijiste a claude "].contains(where: { t.contains($0) })
+    }
+
     // MARK: «Haz git pull»: sincronizar con GitHub
 
     /// «Git pull», «sincroniza con GitHub», «trae los cambios de GitHub», «actualiza los repositorios». No es «git push».

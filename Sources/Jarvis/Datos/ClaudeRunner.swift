@@ -83,7 +83,8 @@ final class ClaudeRunner {
     enum Start { case started, alreadyRunning, notInstalled, noFolder, failed }
 
     /// Lanza el encargo y vuelve ya; cuando Claude termina llama `done` (resultado, y si fue porque lo detuviste).
-    func start(project: Proyecto, prompt: String, grants: [String] = [], done: @escaping @MainActor (ClaudeCode.Result?, Bool) -> Void) -> Start {
+    func start(project: Proyecto, prompt: String, grants: [String] = [], onEvent: @escaping @MainActor (ClaudeCode.StreamEvent) -> Void = { _ in },
+               done: @escaping @MainActor (ClaudeCode.Result?, Bool) -> Void) -> Start {
         guard jobs[project.nombre] == nil else { return .alreadyRunning }
         guard let folders = ProjectLauncher.claudeFolders(of: project) else { return .noFolder }
         // En las pruebas (JARVIS_SIN_ABRIR) no corre Claude de verdad, salvo que se pida con JARVIS_CLAUDE_REAL=1.
@@ -91,8 +92,12 @@ final class ClaudeRunner {
             RoutineConfig.abiertoEnPruebas.append("claude:\(project.nombre):\(prompt)" + (grants.isEmpty ? "" : "|autorizados:\(grants.joined(separator: ";"))"))
             // JARVIS_CLAUDE_NIEGA="npm run dev": simula que a Claude se le negó ese comando (para probar la autorización).
             let negado = ProcessInfo.processInfo.environment["JARVIS_CLAUDE_NIEGA"].flatMap { grants.isEmpty ? $0 : nil }
-            done(ClaudeCode.Result(text: "(simulado) Claude revisó el módulo y todo está bien.", denied: negado == nil ? [] : ["Bash"],
-                                   deniedCommands: negado.map { [$0] } ?? []), false)
+            onEvent(.tool("lee package.json"))
+            onEvent(.text("(simulado) Estoy revisando el módulo."))
+            let simulated = ClaudeCode.Result(text: "(simulado) Claude revisó el módulo y todo está bien.", denied: negado == nil ? [] : ["Bash"],
+                                              deniedCommands: negado.map { [$0] } ?? [])
+            onEvent(.result(simulated))
+            done(simulated, false)
             return .started
         }
         guard let binary = Self.binary else { return .notInstalled }
@@ -115,9 +120,29 @@ final class ClaudeRunner {
 
         let name = project.nombre
         Task.detached { [job] in
-            let data = (try? job.pipe.fileHandleForReading.readToEnd()) ?? Data()
+            // Lee lo que Claude va haciendo, línea por línea, y se lo muestra a Diego en vivo (chat y pestaña de Warp).
+            let handle = job.pipe.fileHandleForReading
+            var buffer = Data()
+            var final: ClaudeCode.Result?
+            func emit(line: Data) async {
+                for e in ClaudeCode.parseStreamLine(String(decoding: line, as: UTF8.self)) {
+                    if case .result(let r) = e { final = r }
+                    await MainActor.run { onEvent(e) }
+                }
+            }
+            while true {
+                let chunk = handle.availableData
+                if chunk.isEmpty { break }
+                buffer.append(chunk)
+                while let nl = buffer.firstIndex(of: 0x0A) {
+                    let line = Data(buffer[buffer.startIndex..<nl])
+                    buffer.removeSubrange(buffer.startIndex...nl)
+                    await emit(line: line)
+                }
+            }
+            if !buffer.isEmpty { await emit(line: buffer) }
             job.process.waitUntilExit()
-            let result = ClaudeCode.parse(data)
+            let result = final
             await MainActor.run {
                 let runner = ClaudeRunner.shared
                 if runner.jobs[name] === job { runner.jobs[name] = nil }

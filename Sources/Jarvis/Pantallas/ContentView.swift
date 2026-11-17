@@ -71,7 +71,7 @@ struct ContentView: View {
            m.proposal != nil || voice.replyByVoice {
             withAnimation { module = .home }
         }
-        guard voice.replyByVoice, voice.voiceReplies, let m = model.chat.last, m.role == .assistant else { return }
+        guard voice.replyByVoice, voice.voiceReplies, let m = model.chat.last, m.role == .assistant, !m.silent else { return }
         if let p = m.proposal {
             voice.speak("Te propongo: \(p.headline). Confírmalo en pantalla.")
         } else if !m.text.hasPrefix("Preparando") {

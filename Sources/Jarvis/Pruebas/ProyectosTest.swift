@@ -15,6 +15,7 @@ enum ProyectosTest {
             return
         }
         try? fm.createDirectory(atPath: testDir, withIntermediateDirectories: true)
+        setenv("JARVIS_LOGS_DIR", testDir + "/logs", 1)
         try? fm.removeItem(atPath: testDir + "/proyectos.json")
 
         // Un «Fingest» de mentira, con la misma forma que el tuyo.
@@ -181,8 +182,12 @@ enum ProyectosTest {
             print("\n== Jarvis le encarga cosas a Claude Code (simulado: no corre Claude de verdad) ==")
             r = await decir("dile a claude que haga un testeo del modulo cdt por que parece que no esta calculando bien")
             print("   Jarvis: \(r.texto)")
-            check(r.abierto.count == 1 && r.abierto[0].hasPrefix("claude:Fingest:") && r.abierto[0].contains("testeo del modulo cdt"),
-                  "le pasa el encargo a Claude en Fingest (el último proyecto): \(r.abierto.map { $0.prefix(60) })")
+            let aClaude = r.abierto.filter { $0.hasPrefix("claude:") }
+            check(aClaude.count == 1 && aClaude[0].hasPrefix("claude:Fingest:") && aClaude[0].contains("testeo del modulo cdt"),
+                  "le pasa el encargo a Claude en Fingest (el último proyecto): \(aClaude.map { $0.prefix(60) })")
+            check(r.abierto.contains { $0.hasPrefix("terminal-comando:tail -n 300 -F ") && $0.hasSuffix("claude-fingest.log") },
+                  "y abre una pestaña de Warp que muestra la conversación en vivo (tail -F del registro): \(r.abierto.map { $0.suffix(36) })")
+            check(r.abierto.filter { $0.hasPrefix("terminal-comando:") }.count == 1, "una sola pestaña, no una por cada paso")
             check(m.chat.contains { $0.text.contains("Claude terminó en «Fingest»") }, "cuando Claude termina, Jarvis lo cuenta en el chat")
             check(ClaudeRunner.shared.awaitingReply == "Fingest", "queda esperando lo que le quieras decir a Claude")
             r = await decir("qué hora es")
@@ -223,6 +228,14 @@ enum ProyectosTest {
             r = await decir("dile a claude que haga un testeo del modulo cdt")
             r = await decir("sí")
             check(r.abierto.count == 1 && r.abierto[0].hasPrefix("claude:Fingest:"), "con tu «sí» SÍ se lo encarga y sigue solo, sin más preguntas: \(r.abierto.map { $0.prefix(40) })")
+            check(m.chat.contains { $0.silent && $0.text.contains("Claude terminó de trabajar en «Fingest»") && $0.text.contains("• Claude lee package.json") },
+                  "en el chat queda lo que se le dijo a Claude y sus pasos en vivo (mensaje que no se lee en voz alta)")
+            let registro = (try? String(contentsOf: ClaudeLog.file(for: "Fingest"), encoding: .utf8)) ?? ""
+            check(registro.contains("JARVIS → CLAUDE (Fingest)") && registro.contains("Petición de Diego:") && registro.contains("testeo del modulo cdt") && registro.contains("CLAUDE TERMINÓ"),
+                  "el registro guarda el mensaje completo que Jarvis le mandó y el final")
+            check(((try? fm.attributesOfItem(atPath: ClaudeLog.file(for: "Fingest").path)[.posixPermissions] as? Int) ?? 0) == 0o600, "el registro es privado (permiso 600)")
+            r = await decir("muéstrame lo que hace claude")
+            check(r.abierto.contains { $0.hasPrefix("terminal-comando:tail") } && r.texto.contains("Abrí en Warp"), "«muéstrame lo que hace Claude» abre la vista en vivo: «\(r.texto.prefix(50))»")
             try? fm.removeItem(at: sucio)
             ClaudeRunner.shared.awaitingReply = nil
 
@@ -253,7 +266,7 @@ enum ProyectosTest {
             for _ in 0..<900 where !m.chat.dropFirst(antes).contains(where: { $0.text.contains("Claude terminó") || $0.text.contains("no pudo terminar") || $0.text.contains("no respondió") }) {
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
-            let contado = m.chat.dropFirst(antes).first { $0.text.contains("Claude ") && !$0.text.contains("Enseguida") }
+            let contado = m.chat.dropFirst(antes).first { $0.text.contains("Claude terminó en «Fingest»") || $0.text.contains("Claude no pudo terminar") }
             print("   Chat: \(contado?.text ?? "(nada)")")
             check(contado?.text.contains("Claude terminó en «Fingest»") == true && contado?.text.contains("dev") == true,
                   "Claude corrió de verdad, leyó package.json y Jarvis contó el resultado")

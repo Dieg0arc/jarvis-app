@@ -615,3 +615,74 @@ struct PantallaGitPullTests {
         #expect(DictationVocabulary.contextual().contains("git pull"))
     }
 }
+
+@Suite("Claude en vivo: ver lo que Jarvis le dice y lo que Claude hace y responde")
+struct ClaudeEnVivoTests {
+    // Líneas con la forma REAL de `claude -p --output-format stream-json --verbose` (Claude Code 2.1.326).
+    let tool = #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/Users/diego/Documents/Gestion/frontend_fingest/package.json"}}]},"session_id":"123e4567-e89b-12d3-a456-426614174000"}"#
+    let texto = #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"El package.json solo define un script, dev, que ejecuta vite."}]}}"#
+    let fin = #"{"type":"result","subtype":"success","is_error":false,"result":"El package.json solo define dev.","session_id":"123e4567-e89b-12d3-a456-426614174000","total_cost_usd":0.07,"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"npm run dev"}}]}"#
+
+    @Test("lee cada paso: qué abre, qué dice y el final con lo que se le negó")
+    func lee() {
+        #expect(ClaudeCode.parseStreamLine(tool) == [.tool("lee package.json")])               // solo el nombre del archivo, no la ruta
+        #expect(ClaudeCode.parseStreamLine(texto) == [.text("El package.json solo define un script, dev, que ejecuta vite.")])
+        guard case .result(let r)? = ClaudeCode.parseStreamLine(fin).first else { Issue.record("sin resultado"); return }
+        #expect(r.text == "El package.json solo define dev." && r.costUSD == 0.07 && r.deniedCommands == ["npm run dev"] && r.session != nil)
+        for ruido in [#"{"type":"system","subtype":"hook_started"}"#, #"{"type":"rate_limit_event"}"#, #"{"type":"user","message":{"content":[{"type":"tool_result"}]}}"#, "no es json", ""] {
+            #expect(ClaudeCode.parseStreamLine(ruido).isEmpty, "«\(ruido.prefix(30))» se ignora")
+        }
+    }
+
+    @Test("los pasos se cuentan en español y sin rutas completas")
+    func pasos() {
+        #expect(ClaudeCode.toolSummary(name: "Edit", input: ["file_path": "/a/b/Login.tsx"]) == "edita Login.tsx")
+        #expect(ClaudeCode.toolSummary(name: "Write", input: ["file_path": "/a/b/nuevo.ts"]) == "escribe nuevo.ts")
+        #expect(ClaudeCode.toolSummary(name: "Grep", input: ["pattern": "useAuth"]) == "busca «useAuth»")
+        #expect(ClaudeCode.toolSummary(name: "Bash", input: ["command": "npm run dev"]) == "corre: npm run dev")
+        #expect(ClaudeCode.toolSummary(name: "WebFetch", input: [:]) == "usa WebFetch")
+        #expect(!ClaudeCode.toolSummary(name: "Read", input: ["file_path": "/Users/diego/secreto/x.env"]).contains("/Users"))
+    }
+
+    @Test("el chat en vivo muestra lo que se le dijo, los últimos pasos y cómo intervenir; al terminar ya no")
+    func chatEnVivo() {
+        let lineas = (1...15).map { "• Claude lee archivo\($0).ts" }
+        let t = ClaudeCode.liveText(project: "Fingest", said: "haz un testeo del módulo CDT", lines: lineas, finished: false)
+        #expect(t.contains("Claude está trabajando en «Fingest»") && t.contains("«haz un testeo del módulo CDT»") && t.contains("archivo15.ts"))
+        #expect(!t.contains("archivo1.ts") && t.contains("3 pasos antes") && t.contains("para a Claude"))
+        let fin = ClaudeCode.liveText(project: "Fingest", said: "x", lines: ["• Claude lee a.ts"], finished: true)
+        #expect(fin.contains("terminó de trabajar") && !fin.contains("para a Claude"))
+        #expect(ClaudeCode.liveLine(.text("hola\nmundo")) == "Claude dice: hola mundo")
+        #expect(ClaudeCode.liveLine(.tool("lee a.ts")) == "• Claude lee a.ts")
+    }
+
+    @Test("el registro guarda TODO: el mensaje completo que Jarvis le manda y cada respuesta, y se lee con «tail -F»")
+    func registro() {
+        let h = ClaudeCode.logHeader(project: "Fingest", prompt: "Trabajas para Diego… Petición de Diego: haz git pull")
+        #expect(h.contains("JARVIS → CLAUDE (Fingest)") && h.contains("Petición de Diego: haz git pull") && h.contains("CLAUDE ━━"))
+        let largo = String(repeating: "a", count: 2500)
+        #expect(ClaudeCode.logLine(.text(largo))!.count > 2000)                                 // el registro no recorta como el chat
+        let r = ClaudeCode.Result(text: "ok", costUSD: 0.07, deniedCommands: ["npm run dev"])
+        let f = ClaudeCode.logLine(.result(r))!
+        #expect(f.contains("CLAUDE TERMINÓ") && f.contains("0.07") && f.contains("Se le negó: npm run dev"))
+        #expect(ClaudeCode.logLine(.result(.init(text: "", failed: true)))!.contains("NO PUDO TERMINAR"))
+    }
+
+    @Test("Claude se lanza en modo vivo, y los permisos siguen igual de cerrados")
+    func argumentos() {
+        let a = ClaudeCode.arguments(prompt: "hola", resume: nil, extraFolders: [])
+        #expect(a.contains("stream-json") && a.contains("--verbose") && !a.contains("acceptEdits") && a.contains("default"))
+    }
+
+    @Test("«muéstrame lo que hace Claude» y parecidos abren la vista en vivo; «dile a Claude…» y «¿cómo va?» no")
+    func pedirVer() {
+        for q in ["muéstrame lo que hace claude", "quiero ver a claude", "enséñame lo que le dices a claude", "¿qué le dices a claude?", "abre el registro de claude",
+                  "déjame ver lo que te responde claude", "ver lo que hace claude en fingest"] {
+            #expect(ProjectTalk.asksToSeeClaude(q), "«\(q)»")
+            guard case .showClaude = Router.decide(q) else { Issue.record("«\(q)» debía abrir la vista, salió \(Router.decide(q))"); continue }
+        }
+        for q in ["dile a claude que revise el login", "cómo va claude", "qué hora es", "muéstrame mis tareas"] {
+            #expect(!ProjectTalk.asksToSeeClaude(q), "«\(q)»")
+        }
+    }
+}

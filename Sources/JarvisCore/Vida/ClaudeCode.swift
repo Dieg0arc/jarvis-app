@@ -30,7 +30,7 @@ public enum ClaudeCode {
     /// Nunca lleva `Bash` abierto ni `acceptEdits`: no hay forma de ampliar los permisos desde fuera.
     public static func arguments(prompt: String, resume: String?, extraFolders: [String], grants: [String] = []) -> [String] {
         let granted = grants.filter(isGrantable).map { "Bash(\($0))" }       // cada comando autorizado, EXACTO (no «:*»)
-        var a = ["-p", "--output-format", "json", "--permission-mode", "default",
+        var a = ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "default",
                  "--allowedTools", (allowedTools + granted).joined(separator: ","),
                  "--disallowedTools", blockedTools.joined(separator: ","),
                  "--max-budget-usd", String(maxBudgetUSD)]
@@ -127,6 +127,87 @@ public enum ClaudeCode {
         }
         return Result(text: text, session: session, failed: obj["is_error"] as? Bool ?? false,
                       denied: unique, costUSD: obj["total_cost_usd"] as? Double, deniedCommands: cmds)
+    }
+
+    // MARK: Claude en vivo (lo que le dices y lo que hace y responde, mientras trabaja)
+
+    /// Un paso de Claude mientras trabaja (la salida `stream-json` de `claude -p`, una línea por evento).
+    public enum StreamEvent: Equatable, Sendable {
+        case text(String)               // lo que Claude dice
+        case tool(String)               // «lee package.json», «edita Login.tsx», «pide correr: npm run dev»
+        case result(Result)             // el final (con la sesión, el costo y lo que se le negó)
+    }
+
+    /// Lee UNA línea de la salida en vivo. Una línea puede traer varios pasos. Lo que no se entiende se ignora.
+    public static func parseStreamLine(_ line: String) -> [StreamEvent] {
+        guard let data = line.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let type = obj["type"] as? String else { return [] }
+        switch type {
+        case "result":
+            return parse(data).map { [.result($0)] } ?? []
+        case "assistant":
+            let content = (obj["message"] as? [String: Any])?["content"] as? [[String: Any]] ?? []
+            return content.compactMap { c -> StreamEvent? in
+                switch c["type"] as? String {
+                case "text":
+                    let t = (c["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                    return t.isEmpty ? nil : .text(t)
+                case "tool_use":
+                    return .tool(toolSummary(name: c["name"] as? String ?? "", input: c["input"] as? [String: Any] ?? [:]))
+                default: return nil
+                }
+            }
+        default:
+            return []
+        }
+    }
+
+    /// «lee package.json»: qué hace Claude, en español y sin rutas completas (solo el nombre del archivo).
+    public static func toolSummary(name: String, input: [String: Any]) -> String {
+        func file(_ key: String) -> String { ((input[key] as? String) ?? "").split(separator: "/").last.map(String.init) ?? "un archivo" }
+        switch name {
+        case "Read": return "lee \(file("file_path"))"
+        case "Edit", "MultiEdit": return "edita \(file("file_path"))"
+        case "Write": return "escribe \(file("file_path"))"
+        case "Grep": return "busca «\(short((input["pattern"] as? String) ?? "", 60))»"
+        case "Glob": return "busca archivos «\(short((input["pattern"] as? String) ?? "", 60))»"
+        case "Bash": return "corre: \(short(((input["command"] as? String) ?? "").replacingOccurrences(of: "\n", with: " "), 160))"
+        case "": return "trabaja"
+        default: return "usa \(name)"
+        }
+    }
+
+    /// Una línea corta para el chat (en vivo). nil si el evento no se muestra.
+    public static func liveLine(_ e: StreamEvent) -> String? {
+        switch e {
+        case .text(let t): return "Claude dice: " + short(t.replacingOccurrences(of: "\n", with: " "), 220)
+        case .tool(let s): return "• Claude \(s)"
+        case .result: return nil
+        }
+    }
+
+    /// El texto del chat en vivo: lo que Jarvis le dijo y los últimos pasos (hasta 12; el resto va en la pestaña de Warp).
+    public static func liveText(project: String, said: String, lines: [String], finished: Bool) -> String {
+        let shown = lines.suffix(12)
+        let more = lines.count > 12 ? "… (\(lines.count - 12) pasos antes)\n" : ""
+        let head = finished ? "Claude terminó de trabajar en «\(project)»" : "Claude está trabajando en «\(project)»"
+        return "\(head). Usted le dijo: «\(short(said, 200))»\n\(more)" + shown.joined(separator: "\n")
+            + (finished ? "" : "\nPara intervenir: «para a Claude» o «dile a Claude que…».")
+    }
+
+    // Lo que se escribe en el registro en vivo (la pestaña de Warp lo muestra con `tail -F`). Texto completo, no recortado.
+    public static func logHeader(project: String, prompt: String) -> String {
+        "\n━━━━ JARVIS → CLAUDE (\(project)) ━━━━\n\(prompt)\n━━━━ CLAUDE ━━━━"
+    }
+    public static func logLine(_ e: StreamEvent) -> String? {
+        switch e {
+        case .text(let t): return "Claude: " + short(t, 3000)
+        case .tool(let s): return "  · Claude \(s)"
+        case .result(let r):
+            let cost = r.costUSD.map { String(format: " (≈ %.2f USD)", $0) } ?? ""
+            let denied = r.deniedCommands.isEmpty ? "" : "\n  ! Se le negó: " + r.deniedCommands.joined(separator: " ; ")
+            return "━━━━ " + (r.failed ? "CLAUDE NO PUDO TERMINAR" : "CLAUDE TERMINÓ") + cost + " ━━━━" + denied
+        }
     }
 
     // MARK: Lo que Jarvis cuenta
