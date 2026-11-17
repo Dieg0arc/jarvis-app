@@ -2,6 +2,8 @@ import Foundation
 import SwiftUI
 import JarvisCore
 
+/// Habla con Ollama, el único motor de lenguaje. Desde el WP0.4 Jarvis ya NO depende del servidor de OpenJarvis ni de Docker:
+/// «en línea» significa que Ollama responde.
 @MainActor
 final class JarvisClient: ObservableObject {
     @Published var online = false
@@ -11,6 +13,8 @@ final class JarvisClient: ObservableObject {
     var modelOverride: String?   // solo para pruebas comparativas de modelos
     private var timer: Timer?
 
+    static let ollamaURL = URL(string: "http://127.0.0.1:11434")!
+
     func startPolling() {
         Task { await checkStatus() }
         timer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
@@ -18,8 +22,10 @@ final class JarvisClient: ObservableObject {
         }
     }
 
+    /// En línea = Ollama contesta. El modelo es el configurado (`Config.defaultModel`); si no está instalado, el primer
+    /// mensaje lo dice con un error claro (ver `ollamaChat`).
     func checkStatus() async {
-        var req = URLRequest(url: Config.baseURL.appendingPathComponent("health"))
+        var req = URLRequest(url: Self.ollamaURL.appendingPathComponent("api/version"))
         req.timeoutInterval = 2
         var ok = false
         if let (_, resp) = try? await URLSession.shared.data(for: req),
@@ -27,60 +33,43 @@ final class JarvisClient: ObservableObject {
             ok = true
         }
         online = ok
-        if ok {
-            if model.isEmpty { await loadModel() }
-        } else {
-            model = ""
-        }
+        model = ok ? Config.defaultModel : ""
     }
 
-    private func authorized(_ url: URL, timeout: TimeInterval) -> URLRequest {
-        var req = URLRequest(url: url)
-        req.setValue("Bearer \(Config.apiKey())", forHTTPHeaderField: "Authorization")
-        req.timeoutInterval = timeout
-        return req
-    }
-
-    func loadModel() async {
-        let req = authorized(Config.baseURL.appendingPathComponent("v1/info"), timeout: 3)
-        if let (data, _) = try? await URLSession.shared.data(for: req),
-           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let m = obj["model"] as? String {
-            model = m
-        }
-    }
-
-    /// Enciende Ollama, Docker y Jarvis usando start_jarvis.sh (sin abrir el navegador).
+    /// Enciende solo Ollama (la app) y espera hasta ~60 s a que responda. No toca Docker.
     func start() {
         guard !starting else { return }
         starting = true
-        Task.detached {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/bin/bash")
-            p.arguments = [Config.startScript.path, "--no-open"]
-            p.standardOutput = FileHandle.nullDevice
-            p.standardError = FileHandle.nullDevice
-            do {
-                try p.run()
-                p.waitUntilExit()
-            } catch {
-                // Si ni siquiera pudo arrancar, esperar a que termine hundiría la app.
+        Task {
+            if !ProjectLauncher.simulated {
+                await Task.detached {
+                    let p = Process()
+                    p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+                    p.arguments = ["-a", "Ollama"]
+                    p.standardOutput = FileHandle.nullDevice
+                    p.standardError = FileHandle.nullDevice
+                    try? p.run()
+                    p.waitUntilExit()
+                }.value
             }
-            await MainActor.run { self.starting = false }
-            await self.checkStatus()
+            for _ in 0..<30 {
+                await checkStatus()
+                if online { break }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+            starting = false
         }
     }
 
-    /// Al abrir la app: si Jarvis no responde, lo enciende solo.
+    /// Al abrir la app: si Ollama no responde, lo enciende solo.
     func autoStartIfNeeded() async {
         await checkStatus()
         if !online && !starting { start() }
     }
 
-    /// Habla DIRECTO con Ollama, sin el agente del servidor (que a veces entra en un bucle de
-    /// herramientas y termina con "Maximum turns reached"). `json` fuerza una salida JSON válida.
+    /// Habla DIRECTO con Ollama. `json` fuerza una salida JSON válida.
     func ollamaChat(system: String?, messages: [[String: String]], json: Bool) async throws -> String {
-        var req = URLRequest(url: URL(string: "http://127.0.0.1:11434/api/chat")!)
+        var req = URLRequest(url: Self.ollamaURL.appendingPathComponent("api/chat"))
         req.httpMethod = "POST"
         req.timeoutInterval = 180
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -120,7 +109,8 @@ final class JarvisClient: ObservableObject {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Charla con el modelo. Va directo a Ollama; si falla (y no es modo orden), usa el servidor.
+    /// Charla con el modelo (siempre directo a Ollama; ya no hay servidor de respaldo). `prompt` se conserva por compatibilidad
+    /// con quienes llaman: lo que importa es `history`, que ya incluye la última frase.
     func chat(_ prompt: String, history: [ChatMessage], system: String? = nil, json: Bool = false) async throws -> String {
         thinking = true
         defer { thinking = false }
@@ -128,75 +118,6 @@ final class JarvisClient: ObservableObject {
         for m in history.suffix(10) {
             messages.append(["role": m.role == .user ? "user" : "assistant", "content": m.text])
         }
-        do {
-            return try await ollamaChat(system: system, messages: messages, json: json)
-        } catch {
-            if json { throw error }   // en modo orden no hay plan B: mejor un error claro
-            return try await chatViaServer(prompt, history: history, system: system)
-        }
-    }
-
-    /// Plan B para la charla libre: pasa por el servidor de OpenJarvis.
-    func chatViaServer(_ prompt: String, history: [ChatMessage], system: String? = nil) async throws -> String {
-        thinking = true
-        defer { thinking = false }
-
-        var req = authorized(Config.baseURL.appendingPathComponent("v1/chat/completions"), timeout: 180)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-
-        var messages: [[String: String]] = []
-        if let system { messages.append(["role": "system", "content": system]) }
-        for m in history.suffix(10) {
-            messages.append(["role": m.role == .user ? "user" : "assistant", "content": m.text])
-        }
-        let body: [String: Any] = [
-            "model": modelOverride ?? (model.isEmpty ? Config.defaultModel : model),
-            "messages": messages,
-            "max_tokens": 800,
-        ]
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
-            throw JarvisError(message: "Jarvis respondió con un error.")
-        }
-        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let choices = obj["choices"] as? [[String: Any]],
-              let msg = choices.first?["message"] as? [String: Any],
-              let text = msg["content"] as? String else {
-            throw JarvisError(message: "No entendí la respuesta de Jarvis.")
-        }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// Pregunta sobre tus datos (Deep Research): lee la base de conocimiento.
-    func research(_ query: String) async throws -> String {
-        thinking = true
-        defer { thinking = false }
-
-        var req = authorized(Config.baseURL.appendingPathComponent("api/research"), timeout: 180)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        let body: [String: Any] = ["query": query, "model": model.isEmpty ? Config.defaultModel : model]
-        req.httpBody = try JSONSerialization.data(withJSONObject: body)
-
-        let (bytes, resp) = try await URLSession.shared.bytes(for: req)
-        guard (resp as? HTTPURLResponse)?.statusCode == 200 else {
-            throw JarvisError(message: "Jarvis respondió con un error.")
-        }
-        var text = ""
-        for try await line in bytes.lines {
-            guard line.hasPrefix("data: ") else { continue }
-            let json = String(line.dropFirst(6))
-            if let d = json.data(using: .utf8),
-               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-               (o["type"] as? String) == "synthesis",
-               let t = o["text"] as? String {
-                text += t
-            }
-        }
-        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return clean.isEmpty ? "No encontré una respuesta en tus datos." : clean
+        return try await ollamaChat(system: system, messages: messages, json: json)
     }
 }

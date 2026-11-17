@@ -39,5 +39,6 @@ Arranque tras reiniciar el Mac · voz completa por micrófono (y leer el resulta
 Datos del carro (SOAT, tecnomecánica, impuesto, aceite, km) → F4. Dudas de Diego: si «Liderazgo Tecnológico» es materia; qué es el «16 de junio».
 
 ## Trabajo en curso (Plan de Ejecución, Fase 0)
-- WP0.1a guardar ✔ · WP0.1b contención ✔ · WP0.2 preflight ✔ (`docs/gates/preflight.md`) · WP0.3 documentos v1.1 ✔ (esta rama).
-- Siguen: WP0.4 desacople de Docker, WP0.5 textos veraces, WP0.6 línea base, WP0.7 verificación en vivo (Diego), WP0.8 spikes, WP0.9 opcional.
+- WP0.1a guardar ✔ · WP0.1b contención ✔ · WP0.2 preflight ✔ (`docs/gates/preflight.md`) · WP0.3 documentos v1.1 ✔ · WP0.4 desacople ✔.
+- **WP0.4:** «en línea» = Ollama responde (`/api/version`). Eliminados `chatViaServer`, `research`, `loadModel`, el arranque de Docker (`start_jarvis.sh`) y la lectura de `.env` (`Config.apiKey`, `baseURL`, `startScript`). `JarvisClient.start()` solo abre la app de Ollama. Con el contenedor `jarvis-local-jarvis-1` detenido (puerto 8000 cerrado), `conversacion` da el mismo resultado que antes (30 ok, 1 falla conocida). **Docker Desktop sigue encendido a propósito: aloja `softure_fingest-db-1` (Fingest).** El contenedor viejo ocupa ~156 MiB y ya no hace falta: se puede apagar con `docker stop jarvis-local-jarvis-1`.
+- Siguen: WP0.5 textos veraces, WP0.6 línea base, WP0.7 verificación en vivo (Diego), WP0.8 spikes, WP0.9 opcional.
