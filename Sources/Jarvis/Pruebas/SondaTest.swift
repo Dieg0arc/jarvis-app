@@ -198,6 +198,7 @@ enum SondaTest {
             case .tellClaude(let p, let i): print("   → CLAUDE CODE hace el encargo en «\(p?.nombre ?? "el último proyecto")»: «\(i.prefix(120))»")
             case .claudeStatus: print("   → pregunta cómo va Claude")
             case .claudeStop: print("   → cancela a Claude")
+            case .projectsInfo(let t): print("   → dice qué proyectos tiene guardados: «\(t.prefix(100))»")
             case .askProjectName: print("   → pegó rutas sin decir el nombre: pregunta cómo se llama el proyecto")
             case .gluedPaths: print("   → rutas pegadas en una línea: pide mandarlas una por línea")
             case .cantDo: print("   → NO PUEDO: «\(Router.cantDoMessage.prefix(90))…»")

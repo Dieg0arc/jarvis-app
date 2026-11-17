@@ -133,7 +133,7 @@ extension AppModel {
         if case .news = route { opensSomething = true }
         if case .newsAsk = route { opensSomething = true }      // «novedades del gym» no es «¿qué me toca en el gym?»
         switch route {                                          // tus proyectos tampoco son preguntas de la libreta
-        case .teachProject, .openProject, .askProject, .askProjectName, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
+        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
         default: break
         }
         if !opensSomething, let book = liveLife, let a = LifeAnswers.answer(q, now: now, book: book) {
@@ -188,6 +188,8 @@ extension AppModel {
             say(claudeStop())
         case .askProjectName:
             say(ProjectTalk.askName)
+        case .projectsInfo(let text):
+            say(text)
         case .gluedPaths:
             say("Señor, las rutas llegaron pegadas en una sola línea y no puedo separarlas. Mándemelas una por línea, o una por mensaje, por ejemplo: «mi front está en /Users/…».")
         case .cantDo:

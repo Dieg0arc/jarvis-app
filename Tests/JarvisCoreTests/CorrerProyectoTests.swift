@@ -167,3 +167,49 @@ struct NombreDelProyectoTests {
         }
     }
 }
+
+@Suite("Preguntas sobre proyectos y «empieza con…»")
+struct PreguntasProyectosTests {
+    let vacio = ProjectBook()
+    let fingest = ProjectBook(proyectos: [Proyecto(nombre: "Fingest", terminales: [Terminal(nombre: "front", carpeta: "/Users/diego/Projects/f", comandos: ["claude"])])])
+
+    @Test("«qué proyectos tienes» lo contesta el código; vacío dice que no hay ninguno (el modelo se inventaba uno)")
+    func lista() {
+        for q in ["qué proyectos tienes ahora mismo en tu memoria", "tienes algún proyecto llamado fingest?", "Tienes algún proyecto que se llame Fest", "cuáles proyectos tienes guardados"] {
+            guard case .projectsInfo(let t) = Router.decide(q, projects: vacio) else { Issue.record("«\(q)» debía contestar el código, salió \(Router.decide(q, projects: vacio))"); continue }
+            #expect(t.hasPrefix("No tengo ningún proyecto guardado"), "«\(q)»")
+        }
+        guard case .projectsInfo(let t) = Router.decide("qué proyectos tienes", projects: fingest) else { Issue.record("sin respuesta"); return }
+        #expect(t == "Tengo guardado: Fingest.")
+        guard case .projectsInfo(let t2) = Router.decide("tienes algún proyecto llamado fingest", projects: fingest) else { Issue.record("sin respuesta"); return }
+        #expect(t2.hasPrefix("Sí, señor: tengo «Fingest»"))
+        guard case .projectsInfo(let t3) = Router.decide("tienes algún proyecto llamado zaza", projects: fingest) else { Issue.record("sin respuesta"); return }
+        #expect(t3.contains("No tengo «zaza»") || t3.contains("No tengo «Zaza»"))
+    }
+
+    @Test("«empieza con el proyecto de X» con X desconocido ofrece aprenderlo (no charla con el modelo)")
+    func empiezaDesconocido() {
+        for q in ["empieza con el proyecto de Finding Houston", "empieza con el proyecto Finding Houston", "empieza con Fingest", "voy a empezar con Fingest"] {
+            guard case .askProject(let n) = Router.decide(q, projects: vacio) else { Issue.record("«\(q)» debía ofrecer aprenderlo, salió \(Router.decide(q, projects: vacio))"); continue }
+            #expect(n.hasPrefix("Finding Houston") || n == "Fingest", "«\(q)» → \(n)")
+        }
+        // ni «empieza con el gym» ni «empieza con la tarea de inglés» son un proyecto nuevo
+        for q in ["empieza con el gym", "empieza con la tarea de inglés"] {
+            if case .askProject = Router.decide(q, projects: vacio) { Issue.record("«\(q)» no es un proyecto") }
+        }
+    }
+
+    @Test("«empieza con el proyecto de Fingest» abre Fingest si lo conoce")
+    func empiezaConocido() {
+        for q in ["empieza con el proyecto de Fingest", "empieza con fingest", "empiezo con fingest"] {
+            guard case .openProject(let p) = Router.decide(q, projects: fingest) else { Issue.record("«\(q)» debía abrir, salió \(Router.decide(q, projects: fingest))"); continue }
+            #expect(p.nombre == "Fingest")
+        }
+    }
+
+    @Test("el modelo sabe que no ve los proyectos")
+    func promptDelModelo() {
+        let s = ChatPrompt.system(useTasks: false, tasks: [], events: [], calendarGranted: false, now: Date(), slots: [])
+        #expect(s.contains("NUNCA digas qué proyectos tiene guardados"))
+    }
+}

@@ -497,6 +497,7 @@ public enum ProjectTalk {
         " lanza ", " estudiar ", " hacer ", " haciendo ", " avanzar ", " avanzando ", " seguir con ", " continuar ",
         " trabajemos ", " trabajamos ", " trabaja ", " trabajen ", " a trabajar ", " avancemos ", " sigamos ", " continuemos ",
         " retomemos ", " retomar ", " estudiemos ", " repasemos ",
+        " empieza ", " empiezo ", " empiece ", " empiezas ", " comienza ", " comienzo ", " comience ",
         " abra ", " abras ", " abran ", " levante ", " levantalo ", " levantala ", " ejecute ", " ejecutes ", " inicie ", " arranque ",
         " lance ", " prenda ",
     ]
@@ -525,7 +526,9 @@ public enum ProjectTalk {
         return workCues.contains(where: { t.contains($0) })
     }
 
-    private static let workStarts = ["voy a trabajar en", "vamos a trabajar en", "quiero trabajar en", "necesito trabajar en",
+    private static let workStarts = ["empieza con el proyecto de", "empieza con el proyecto", "empieza con mi proyecto de", "empieza con mi proyecto",
+                                     "empieza con", "empiezo con", "voy a empezar con", "vamos a empezar con", "empecemos con",
+                                     "comienza con", "comencemos con", "trabajemos con", "voy a trabajar en", "vamos a trabajar en", "quiero trabajar en", "necesito trabajar en",
                                      "estoy trabajando en", "ahora trabajo en",
                                      "ejecuta el proyecto", "ejecuta mi proyecto", "abre el proyecto", "abre mi proyecto",
                                      "inicia el proyecto", "inicia mi proyecto", "arranca el proyecto", "arranca mi proyecto"]
@@ -650,6 +653,34 @@ public enum ProjectTalk {
             }
         }
         return nil
+    }
+
+    // MARK: «¿Qué proyectos tienes?»: lo contesta el código con lo que hay guardado (el modelo no sabe y se inventaba uno)
+
+    private static let askProjectsCues = [
+        " que proyectos ", " cuales proyectos ", " cuantos proyectos ", " proyectos tienes ", " proyectos tengo ", " proyectos conoces ",
+        " proyectos hay ", " tienes algun proyecto ", " tienes proyectos ", " tienes un proyecto ", " conoces algun proyecto ",
+        " conoces el proyecto ", " conoces un proyecto ", " tienes el proyecto ", " proyecto en tu memoria ", " proyectos en tu memoria ",
+        " proyectos guardados ", " proyectos en memoria ", " proyecto guardado ", " sabes de algun proyecto ",
+    ]
+
+    public static func asksAboutProjects(_ text: String) -> Bool {
+        let t = " " + ProjectBook.words(text).joined(separator: " ") + " "
+        return askProjectsCues.contains(where: { t.contains($0) })
+    }
+
+    /// La respuesta, con los nombres que hay guardados. Si preguntas por uno («¿tienes un proyecto llamado Fingest?»), dice si lo tiene.
+    public static func projectsInfo(_ text: String, book: ProjectBook) -> String {
+        let names = book.proyectos.map(\.nombre)
+        let list = names.count > 1 ? names.dropLast().joined(separator: ", ") + " y " + names.last! : (names.first ?? "")
+        if names.isEmpty {
+            return "No tengo ningún proyecto guardado, señor. Enséñeme uno: «mi proyecto se llama Fingest» y pegue sus rutas, una por línea."
+        }
+        if let known = book.find(in: text) { return "Sí, señor: tengo «\(known.nombre)». Guardados: \(list)." }
+        let named = !Set(ProjectBook.words(text)).isDisjoint(with: ["llamado", "llamada", "llama", "llame"])
+        let asked = named ? declaredName(text.replacingOccurrences(of: " llamado ", with: " proyecto llamado ", options: .caseInsensitive)) : nil
+        if let asked { return "No tengo «\(asked)», señor. Tengo guardado\(names.count > 1 ? "s" : ""): \(list)." }
+        return "Tengo guardado\(names.count > 1 ? "s" : ""): \(list)."
     }
 
     // MARK: «Dile a Claude que…»
