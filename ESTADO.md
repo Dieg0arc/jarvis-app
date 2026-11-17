@@ -30,7 +30,7 @@
 | Escritura en Recordatorios / comprensión / voz / frases / pantallas | `JARVIS_SELFTEST=1` · `chat` · `voz` · `frases` · `ui` |
 `JARVIS_FAKE_NOW="17:45"` simula la hora. Las pruebas de escritura usan la lista `Jarvis-pruebas` (debe existir).
 
-**Estado de las pruebas (16-nov-2026):** 193 unitarias en verde; `proyectos` en verde. **`conversacion` falla 1 comprobación («cuál es mi tarea más urgente») porque arranca con `tareas: 0` (no lee Recordatorios en ese modo); falla igual en el commit anterior** — pendiente de investigar (no es regresión).
+**Estado de las pruebas (16-nov-2026):** 194 unitarias, `proyectos` y `conversacion` en verde. (Antes `conversacion` fallaba 1 comprobación: la prueba suponía que había tareas, pero tus 6 pendientes son suscripciones, que no cuentan como tareas; ahora acepta «No tiene tareas pendientes» cuando no hay.)
 
 ## Sin verificar en vivo (lo hace Diego en WP0.7)
 Arranque tras reiniciar el Mac · voz completa por micrófono (y leer el resultado de Claude) · permisos (dictado, Automatización de Spotify, que no se repitan tras reinstalar) · apertura automática de clase (Electiva II, lunes 12:30) · Claude Code con un servidor persistente (queda para WP1.5b por la contención).

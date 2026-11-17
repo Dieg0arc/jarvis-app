@@ -109,7 +109,9 @@ enum SondaTest {
         r = await decir("cuéntame un chiste")
         check(r.tarjeta == nil && !r.texto.isEmpty && !r.texto.hasPrefix("{"), "«cuéntame un chiste» → «\(r.texto.prefix(100))»")
         r = await decir("cuál es mi tarea más urgente")
-        check(r.texto.hasPrefix("Le sugiero"), "«cuál es mi tarea más urgente» → «\(r.texto)»")
+        // Sin tareas reales (las suscripciones no cuentan) la respuesta correcta es «no tiene tareas»; con tareas, una sugerencia.
+        let hayTareas = m.tasks.tasks.contains { !$0.done }
+        check(hayTareas ? r.texto.hasPrefix("Le sugiero") : r.texto.hasPrefix("No tiene tareas pendientes"), "«cuál es mi tarea más urgente» → «\(r.texto)»")
 
         print("\n== Tareas: solo cuando lo pides explícito (y siempre con tarjeta) ==")
         r = await decir("regístrame esa tarea")
