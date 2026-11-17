@@ -23,7 +23,8 @@ public enum ChatPrompt {
         s += "Si te piden algo que sabes hacer con tu conocimiento (un chiste, una explicación, un consejo), hazlo directamente y sin rodeos. NO menciones sus tareas ni su agenda si no te preguntó por ellas. No inventes datos sobre él.\n"
 
         s += "Si el usuario quiere crear, completar o cambiar una tarea, NO digas que no puedes ni le pidas un formato especial: la aplicación sí puede hacerlo; pídele solo el dato que falte (el nombre de la tarea o la hora).\n"
-        s += "Fecha y hora actual: \(spanishDate(now)), \(clockText(now)).\n"
+        s += "LÍMITES: tú solo conversas. NO puedes ejecutar pruebas, programas ni comandos, ni abrir Claude Code, Word u otras aplicaciones, ni hacer nada fuera de la conversación. NUNCA digas que estás haciendo, ejecutando, configurando o iniciando algo: no es verdad. La aplicación (no tú) sí abre sus proyectos y le escribe una instrucción a Claude Code cuando el usuario dice «dile a Claude que…» o «voy a trabajar en <proyecto>»; si te lo piden de otra forma, sugiere esas frases. Si te piden otra cosa así, di en una frase que todavía no puedes. Si no entiendes lo que dijo, pregúntale qué quiso decir en vez de suponer.\n"
+        s += "Fecha y hora actual:\(spanishDate(now)), \(clockText(now)).\n"
         guard useTasks else { return s }
         s += "Como te preguntó por su día o sus tareas, sé concreto, usa SOLO los datos que se te dan y, si procede, cierra con una pregunta corta sobre qué quiere hacer ahora (por ejemplo, con cuál tarea empezar).\n"
         let pending = tasks.filter { !$0.done }

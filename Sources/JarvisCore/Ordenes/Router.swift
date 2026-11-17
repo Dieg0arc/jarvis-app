@@ -37,6 +37,14 @@ public enum Router {
         case openProject(Proyecto)
         /// «Voy a trabajar en X» pero no conoce X: ofrece aprenderlo.
         case askProject(String)
+        /// Varias rutas pegadas en una sola línea (se perdieron los saltos de línea): pide mandarlas una por línea.
+        case gluedPaths
+        /// «Dile a Claude que…»: Claude Code hace el encargo en el proyecto (el nombrado, o el último) y Jarvis cuenta el resultado.
+        case tellClaude(Proyecto?, String)
+        /// «¿Cómo va Claude?»
+        case claudeStatus
+        /// «Cancela a Claude»
+        case claudeStop
     }
 
     static func words(_ s: String) -> [String] { MorningRoutine.words(s) }
@@ -82,11 +90,13 @@ public enum Router {
         "llama", "llamar", "busca", "buscar", "compra", "comprar", "reserva", "reservar", "descarga", "descargar",
         "instala", "instalar", "pausa", "pausar", "siguiente", "anterior", "deten", "detener", "sube", "baja",
         "silencia", "escribe", "escribeme", "traduce", "traduceme", "calcula", "calculame", "pide", "pideme",
+        "ejecuta", "ejecutar", "corre", "correr", "inicia", "iniciar", "arranca", "arrancar", "lanza", "lanzar",
+        "configura", "configurar", "prueba", "probar",
     ]
     private static let musicWords = ["playlist", "musica", "cancion", "canciones", "spotify", "volumen"]
 
     public static let cantDoMessage =
-        "Eso todavía no puedo hacerlo, señor. Puedo manejar sus tareas, contarle su día, reproducir su playlist, abrir su universidad (Moodle, Q10 y GitHub), abrir sus proyectos y contarle novedades de IA o del gym."
+        "Eso todavía no puedo hacerlo, señor. Puedo manejar sus tareas, contarle su día, reproducir su playlist, abrir su universidad (Moodle, Q10 y GitHub), abrir sus proyectos, escribirle una instrucción a Claude Code en un proyecto y contarle novedades de IA o del gym."
 
     // MARK: Decidir
 
@@ -126,6 +136,7 @@ public enum Router {
 
         // Te enseña un proyecto con sus enlaces («tengo un proyecto que se llama X…»). Va ANTES de crear tareas:
         // «agrega este link a X» tiene un verbo de crear, pero no es una tarea.
+        if ProjectTalk.hasGluedPaths(text) { return .gluedPaths }      // antes de enseñar: rutas fundidas darían un borrador roto
         if let draft = ProjectTalk.teach(text, book: projects, inspect: inspect) { return .teachProject(draft) }
 
         // 3) Crear una tarea: SOLO si lo pides explícito
@@ -134,6 +145,13 @@ public enum Router {
             if musicWords.contains(where: { t.contains(" \($0) ") }) { return .cantDo }
             return .createTask(hasTitle: creationTitle(text) != nil)
         }
+
+        // 3a) «Cancela a Claude» / «¿cómo va Claude?»: controlar el trabajo que Claude está haciendo
+        if ProjectTalk.wantsClaudeStopped(text) { return .claudeStop }
+        if ProjectTalk.asksClaudeStatus(text) { return .claudeStatus }
+
+        // 3b) «Dile a Claude que haga un testeo del módulo CDT»: Claude Code lo hace en tu proyecto y Jarvis te cuenta
+        if let order = ProjectTalk.claudeOrder(text, book: projects) { return .tellClaude(order.project, order.instruction) }
 
         // 4) Completar o editar una tarea que ya existe
         if !isQuestion || isPolite {

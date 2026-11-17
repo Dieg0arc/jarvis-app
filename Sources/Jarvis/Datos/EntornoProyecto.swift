@@ -95,6 +95,28 @@ enum ProjectLauncher {
         return ready.count
     }
 
+    // MARK: Claude Code con una instrucción
+
+    /// Dónde corre Claude Code en un proyecto: la terminal que ya lo arranca (el «front»), si no una llamada «front…», si no la primera
+    /// con carpeta. La carpeta tiene que existir (y ser tuya).
+    static func claudeTerminal(of project: Proyecto) -> Terminal? {
+        let usable = project.terminales.filter { if case .folder = inspect($0.carpeta) { return true } else { return false } }
+        return usable.first { $0.comandos.contains("claude") }
+            ?? usable.first { $0.nombre.lowercased().hasPrefix("front") }
+            ?? usable.first
+    }
+
+    /// Las carpetas donde trabaja Claude: la de trabajo (donde corre) y las demás del proyecto (el back, la carpeta de la
+    /// materia…), solo las que existen y son tuyas. nil si el proyecto no tiene ninguna carpeta.
+    static func claudeFolders(of project: Proyecto) -> (work: String, extra: [String])? {
+        guard let t = claudeTerminal(of: project) else { return nil }
+        var extra: [String] = []
+        for other in project.terminales.map(\.carpeta) where other != t.carpeta && !extra.contains(other) {
+            if case .folder = inspect(other) { extra.append(other) }
+        }
+        return (t.carpeta, extra)
+    }
+
     // MARK: Archivos
 
     /// Abre los archivos del proyecto con su aplicación de siempre (PDF → Vista Previa…). Devuelve cuántos abrió.

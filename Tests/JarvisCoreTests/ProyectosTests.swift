@@ -133,6 +133,19 @@ struct ProyectosTests {
     @Test("Si no lo conoce, ofrece aprenderlo; pero no con «mi tarea de inglés» ni «el gym»")
     func desconocido() {
         #expect(Router.decide("voy a trabajar en Fingest") == .askProject("Fingest"))
+        // Varias rutas pegadas en UNA línea (se perdieron los saltos): pide mandarlas por separado, no suelta tus clases
+        let pegadas = "Jarvis esto es todo lo que uso para mi proyecto fingest este archivo es todo sobre el proyecto: /Users/diego/Documents/Universidad/SemestreVIII/Materias/Gestionst este archivo es todo sobre el proyecto: /Users/diego/Documentsfront: /Users/diego/Documents/Universidad/SemestreVIII/Materias/Gestion/Proyecto/Fingest-Front/frontend_fingest"
+        #expect(Router.decide(pegadas) == .gluedPaths)
+        // Texto pegado con formato markdown (negritas, listas numeradas, rutas con «/» final): lo entiende igual
+        let conFormato = "Jarvis, estos son todos los recursos que utilizo para el desarrollo del proyecto **Fingest**. Debes tomarlos como las fuentes principales.\n\n1. **Directorio principal del proyecto:**\n/Users/diego/Documents/Universidad/SemestreVIII/Materias/Gestion/\n\n2. **Frontend – Código fuente de la aplicación:**\n/Users/diego/Documents/Universidad/SemestreVIII/Materias/Gestion/Proyecto/Fingest-Front/frontend_fingest/\n\n**Instrucciones:**\nUtiliza estos recursos como referencia."
+        if case .teachProject(let d) = Router.decide(conFormato) { #expect(d.name == "Fingest") }
+        else { Issue.record("el texto con formato debía entenderse como enseñar el proyecto Fingest") }
+        // Una ruta por línea sigue bien
+        let porLinea = "mi proyecto Fingest\nmi front: /Users/diego/Documents/Proyecto/Fingest-Front/frontend_fingest\nmi back: /Users/diego/Documents/Proyecto/softure_fingest"
+        if case .gluedPaths = Router.decide(porLinea) { Issue.record("una ruta por línea no está «pegada»") }
+        // «ejecuta el proyecto X» con un X que no conoce: ofrece aprenderlo (no dice «eso no puedo»)
+        #expect(Router.decide("ejecuta el proyecto Fingest") == .askProject("Fingest"))
+        #expect(Router.decide("abre mi proyecto Fingest") == .askProject("Fingest"))
         for t in ["voy a trabajar en mi tarea de inglés", "voy a trabajar en el gym", "voy a trabajar en la universidad", "voy a trabajar"] {
             if case .askProject = Router.decide(t) { Issue.record("«\(t)» no debía ofrecer aprender un proyecto") }
         }
@@ -268,5 +281,135 @@ struct ProyectosTests {
         if case .ultron = Router.decide("pon mi playlist", projects: b) {} else { Issue.record("la playlist dejó de funcionar") }
         #expect(Router.decide("qué tengo hoy", projects: b) != .openProject(b.proyectos[0]))
         if case .openProject = Router.decide("¿cuántos enlaces tiene Fingest?", projects: b) { Issue.record("una pregunta no debía abrir nada") }
+    }
+}
+
+@Suite("Claude Code: «dile a Claude que…»")
+struct ClaudeCodeTests {
+    let libro = ProjectBook(proyectos: [Proyecto(nombre: "Fingest")])
+
+    func orden(_ t: String) -> Router.Route { Router.decide(t, projects: libro) }
+
+    @Test("tus frases reales: le escribe la instrucción a Claude Code")
+    func frasesReales() {
+        // «dile a Claude que…»: solo la instrucción
+        if case .tellClaude(_, let i) = orden("si, pero entonces dile a claude que haga un testeo del modulo cdt por que parece que no esta calculando bien") {
+            #expect(i == "haga un testeo del modulo cdt por que parece que no esta calculando bien")
+        } else { Issue.record("«dile a claude que…» debía ser una orden para Claude") }
+        // con mucho contexto antes: se le pasa el mensaje completo para no perder «módulo CDT»
+        if case .tellClaude(let p, let i) = orden("necesito hacer un testeo al modulo cdt en fingest, necesito que abras claude code y le digas que verifique que el modulo este bien") {
+            #expect(p?.nombre == "Fingest")
+            #expect(i.contains("cdt") && i.contains("verifique"))
+        } else { Issue.record("el mensaje largo debía ser una orden para Claude") }
+        // «necesito que Claude Code revise…»
+        if case .tellClaude(_, let i) = orden("necesito que claude code revise el modulo de cdt") {
+            #expect(i == "revise el modulo de cdt")
+        } else { Issue.record("«necesito que claude code revise…» debía ser una orden") }
+    }
+
+    @Test("no se dispara con preguntas, tareas ni la palabra Claude suelta")
+    func noSeDispara() {
+        for t in ["no puedes escribirle ordenes a claude code?", "¿qué es claude code?", "dile a claude", "abre claude code",
+                  "anota decirle a claude que revise el modulo", "cuéntame un chiste de claude"] {
+            if case .tellClaude = orden(t) { Issue.record("«\(t)» no debía ser una orden para Claude") }
+        }
+        // «anota…» sigue siendo una tarea
+        if case .createTask = orden("anota decirle a claude que revise el modulo") {} else { Issue.record("«anota…» debía seguir siendo tarea") }
+    }
+
+    @Test("la instrucción se limpia: sin saltos, sin «-» al inicio, de largo limitado")
+    func limpieza() {
+        #expect(ProjectTalk.cleanPrompt("--dangerously-skip-permissions haz algo") == "dangerously-skip-permissions haz algo")
+        #expect(ProjectTalk.cleanPrompt("haz\nesto\t y   aquello") == "haz esto y aquello")
+        #expect(ProjectTalk.cleanPrompt(String(repeating: "a", count: 5000))?.count == ProjectTalk.maxPrompt)
+        #expect(ProjectTalk.cleanPrompt("  ") == nil)
+    }
+
+    @Test("el comando de Claude: la instrucción va como UN argumento y lo peligroso está bloqueado")
+    func comandoSeguro() {
+        let sesion = "59fd7931-c92c-48f7-9bcc-79bbde9ae57c"
+        let malo = "haz algo; rm -rf ~ $(whoami) `id` --dangerously-skip-permissions"
+        let a = ClaudeCode.arguments(prompt: malo, resume: sesion, extraFolders: ["/Users/diego/back", "no es ruta"])
+        #expect(a.first == "-p")
+        #expect(a.suffix(2) == ["--", malo])                       // la instrucción es el último argumento, tras «--»
+        #expect(a.contains("default") && !a.contains("acceptEdits") && !a.contains("bypassPermissions"))
+        #expect(a.contains("--resume") && a.contains(sesion))
+        #expect(a.filter { $0 == "--add-dir" }.count == 1)         // la ruta inválida se descarta
+        let bloqueado = a[a.firstIndex(of: "--disallowedTools")! + 1]
+        for peligro in ["Bash(rm:*)", "Bash(git push:*)", "Bash(git commit:*)", "Bash(sudo:*)", "Bash(git reset:*)"] {
+            #expect(bloqueado.contains(peligro), "falta bloquear \(peligro)")
+        }
+        let permitido = a[a.firstIndex(of: "--allowedTools")! + 1]
+        #expect(permitido.contains("Edit") && permitido.contains("Write") && !permitido.contains("Bash(rm"))
+        // una «conversación» que no es un UUID no se acepta (no se cuela un argumento)
+        #expect(!ClaudeCode.arguments(prompt: "x", resume: "--dangerously-skip-permissions", extraFolders: []).contains("--resume"))
+    }
+
+    @Test("con «sí, autorizo» Claude puede usar comandos, pero borrar, sudo, git y publicar siguen bloqueados")
+    func autorizacion() {
+        let normal = ClaudeCode.arguments(prompt: "x", resume: nil, extraFolders: [])
+        let permitidoNormal = normal[normal.firstIndex(of: "--allowedTools")! + 1].split(separator: ",").map(String.init)
+        #expect(!permitidoNormal.contains("Bash"), "sin autorización no hay comandos libres")
+
+        let ok = ClaudeCode.arguments(prompt: "x", resume: nil, extraFolders: [], approved: true)
+        let permitido = ok[ok.firstIndex(of: "--allowedTools")! + 1].split(separator: ",").map(String.init)
+        let bloqueado = ok[ok.firstIndex(of: "--disallowedTools")! + 1]
+        #expect(permitido.contains("Bash"))
+        for peligro in ["Bash(rm:*)", "Bash(sudo:*)", "Bash(git commit:*)", "Bash(git push:*)", "Bash(pkill:*)", "Bash(docker volume:*)",
+                        "Bash(docker system:*)", "Bash(vercel:*)", "Bash(ssh:*)", "Bash(chmod:*)"] {
+            #expect(bloqueado.contains(peligro), "con autorización sigue bloqueado \(peligro)")
+        }
+        #expect(ok.suffix(2) == ["--", "x"] && ok.contains("default"))
+        #expect(ClaudeCode.replyPrompt("sí", approved: true).contains("AUTORIZA"))
+        #expect(!ClaudeCode.replyPrompt("sí").contains("AUTORIZA"))
+    }
+
+    @Test("«sí, autorizo» se distingue de un «sí», y «¿cómo va?» pregunta por el avance")
+    func frasesDeControl() {
+        for t in ["sí, autorizo", "te autorizo", "autorizado", "tienes permiso"] { #expect(ProjectTalk.grantsPermission(t), "«\(t)»") }
+        for t in ["sí", "no", "haz el cálculo", "revisa el módulo"] { #expect(!ProjectTalk.grantsPermission(t), "«\(t)»") }
+        for t in ["como va el proyecto", "ya terminó", "cuánto falta", "en qué va"] { #expect(ProjectTalk.asksProgress(t), "«\(t)»") }
+        #expect(!ProjectTalk.asksProgress("qué tengo hoy"))
+        let r = ClaudeCode.Result(text: "Necesito correr el servidor.", denied: ["Bash"])
+        #expect(ClaudeCode.deniedNote(r)?.contains("sí, autorizo") == true)
+        #expect(ClaudeCode.spoken(project: "Fingest", r).contains("autoriza"))
+    }
+
+    @Test("lee la respuesta de Claude: texto, conversación, errores y lo que se le negó")
+    func leeLaRespuesta() {
+        let json = #"{"type":"result","subtype":"success","is_error":false,"result":"Encontré el error en el cálculo. Propongo cambiar la tasa.","session_id":"59fd7931-c92c-48f7-9bcc-79bbde9ae57c","total_cost_usd":0.14,"permission_denials":[{"tool_name":"Bash","tool_input":{}},{"tool_name":"Bash","tool_input":{}}]}"#
+        let r = ClaudeCode.parse(Data(json.utf8))
+        #expect(r?.text == "Encontré el error en el cálculo. Propongo cambiar la tasa.")
+        #expect(r?.session == "59fd7931-c92c-48f7-9bcc-79bbde9ae57c")
+        #expect(r?.failed == false && r?.denied == ["Bash"])
+        #expect(ClaudeCode.parse(Data("no es json".utf8)) == nil)
+        #expect(ClaudeCode.parse(Data(#"{"type":"system"}"#.utf8)) == nil)
+        let malo = ClaudeCode.parse(Data(#"{"type":"result","is_error":true,"result":"","session_id":"x"}"#.utf8))
+        #expect(malo?.failed == true && malo?.session == nil)
+    }
+
+    @Test("lo que Jarvis cuenta: el chat lo dice completo y la voz resume y pregunta qué sigue")
+    func loQueCuenta() {
+        let largo = (1...20).map { "Frase número \($0) del diagnóstico." }.joined(separator: " ")
+        let r = ClaudeCode.Result(text: largo, denied: ["Bash"])
+        #expect(ClaudeCode.chatText(project: "Fingest", r).contains("Frase número 1 "))
+        let voz = ClaudeCode.spoken(project: "Fingest", r)
+        #expect(voz.count < 600 && voz.hasSuffix("¿Qué le digo?") && voz.contains("Fingest"))
+        #expect(ClaudeCode.deniedNote(r)?.contains("Bash") == true)
+        #expect(ClaudeCode.deniedNote(ClaudeCode.Result(text: "ok")) == nil)
+        #expect(ClaudeCode.spoken(project: "Fingest", ClaudeCode.Result(text: "", failed: true)).contains("no pudo"))
+        #expect(ClaudeCode.firstPrompt(project: "Fingest", request: "revisa el CDT").contains("revisa el CDT"))
+    }
+
+    @Test("«¿cómo va Claude?» y «cancela a Claude» son órdenes de control")
+    func controlDeClaude() {
+        for t in ["cómo va claude", "¿ya terminó claude?", "qué está haciendo claude code", "en qué va claude"] {
+            #expect(orden(t) == .claudeStatus, "«\(t)»")
+        }
+        for t in ["cancela a claude", "detén a claude", "para a claude code", "jarvis cancela claude"] {
+            #expect(orden(t) == .claudeStop, "«\(t)»")
+        }
+        // pero «dile a claude que pare de…» no es cancelar
+        if case .claudeStop = orden("dile a claude que revise el modulo para que calcule bien") { Issue.record("no era cancelar") }
     }
 }

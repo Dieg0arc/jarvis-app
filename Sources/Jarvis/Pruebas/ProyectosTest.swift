@@ -118,6 +118,47 @@ enum ProyectosTest {
         r = await decir("voy a trabajar en Quimera")
         check(r.texto.contains("No conozco «Quimera»") && r.abierto.isEmpty, "ofrece aprenderlo: «\(r.texto.prefix(60))…»")
 
+        if env["JARVIS_CLAUDE_REAL"] == nil {
+            print("\n== Jarvis le encarga cosas a Claude Code (simulado: no corre Claude de verdad) ==")
+            r = await decir("dile a claude que haga un testeo del modulo cdt por que parece que no esta calculando bien")
+            print("   Jarvis: \(r.texto)")
+            check(r.abierto.count == 1 && r.abierto[0].hasPrefix("claude:Fingest:") && r.abierto[0].contains("testeo del modulo cdt"),
+                  "le pasa el encargo a Claude en Fingest (el último proyecto): \(r.abierto.map { $0.prefix(60) })")
+            check(m.chat.contains { $0.text.contains("Claude terminó en «Fingest»") }, "cuando Claude termina, Jarvis lo cuenta en el chat")
+            check(ClaudeRunner.shared.awaitingReply == "Fingest", "queda esperando lo que le quieras decir a Claude")
+            r = await decir("qué hora es")
+            check(r.abierto.isEmpty, "una pregunta que Jarvis sabe («qué hora es») NO se le manda a Claude")
+            r = await decir("sí, haz eso")
+            check(r.abierto.count == 1 && r.abierto[0].contains("Diego responde: Sí, adelante"), "«sí» → se lo dice a Claude: \(r.abierto.map { $0.prefix(70) })")
+            r = await decir("arregla la tasa del calculo y vuelve a probar")
+            check(r.abierto.count == 1 && r.abierto[0].contains("arregla la tasa"), "lo que le dices después también se lo pasa a Claude")
+            r = await decir("no")
+            check(r.abierto.isEmpty && r.texto.contains("No le digo nada a Claude") && ClaudeRunner.shared.awaitingReply == nil, "«no» → no le dice nada y deja de esperar")
+            r = await decir("cómo va claude")
+            check(r.texto.contains("no está trabajando"), "«cómo va Claude» → «\(r.texto)»")
+            r = await decir("cancela a claude")
+            check(r.texto.contains("no está trabajando"), "«cancela a Claude» sin nada en marcha → «\(r.texto)»")
+            r = await decir("anota decirle a claude que revise el modulo")
+            check(r.abierto.isEmpty, "«anota…» sigue siendo una tarea, no un encargo a Claude")
+
+        }
+
+        if env["JARVIS_CLAUDE_REAL"] != nil {
+            print("\n== Claude Code DE VERDAD (gasta un poco de tu uso; carpeta de mentira) ==")
+            let antes = m.chat.count
+            r = await decir("dile a claude que lea package.json y diga en una frase qué scripts tiene. No cambies nada")
+            print("   Jarvis: \(r.texto)")
+            for _ in 0..<900 where !m.chat.dropFirst(antes).contains(where: { $0.text.contains("Claude terminó") || $0.text.contains("no pudo terminar") || $0.text.contains("no respondió") }) {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+            }
+            let contado = m.chat.dropFirst(antes).first { $0.text.contains("Claude ") && !$0.text.contains("Enseguida") }
+            print("   Chat: \(contado?.text ?? "(nada)")")
+            check(contado?.text.contains("Claude terminó en «Fingest»") == true && contado?.text.contains("dev") == true,
+                  "Claude corrió de verdad, leyó package.json y Jarvis contó el resultado")
+            check(ClaudeRunner.shared.awaitingReply == "Fingest" && ClaudeRunner.shared.savedSession("Fingest") != nil,
+                  "quedó esperando tu respuesta y guardó la conversación para retomarla")
+        }
+
         print("\n\(SondaTest.bad == 0 ? "TODO BIEN" : "HAY \(SondaTest.bad) FALLOS")")
     }
 }

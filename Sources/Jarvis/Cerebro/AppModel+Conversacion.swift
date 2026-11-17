@@ -132,7 +132,7 @@ extension AppModel {
         if case .news = route { opensSomething = true }
         if case .newsAsk = route { opensSomething = true }      // «novedades del gym» no es «¿qué me toca en el gym?»
         switch route {                                          // tus proyectos tampoco son preguntas de la libreta
-        case .teachProject, .openProject, .askProject: opensSomething = true
+        case .teachProject, .openProject, .askProject, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
         default: break
         }
         if !opensSomething, let book = liveLife, let a = LifeAnswers.answer(q, now: now, book: book) {
@@ -141,10 +141,16 @@ extension AppModel {
         }
         // Preguntas directas sobre tu día: las contesta el código con tus datos reales, al instante y sin inventar.
         let slots = calendar.access == .granted ? FreeSlots.compute(events: calendar.events, day: now, now: now) : []
-        if let a = QuickAnswers.answer(q, now: now, tasks: tasks.tasks, events: calendar.events, calendar: calendar.access, slots: slots) {
+        // (no cuando es una orden de proyectos, novedades o universidad: «…relacionada con Fingest» no pregunta por tu agenda)
+        if !opensSomething, let a = QuickAnswers.answer(q, now: now, tasks: tasks.tasks, events: calendar.events, calendar: calendar.access, slots: slots) {
             say(a)
             return
         }
+
+        // Si Claude acaba de contarte algo, tu «sí», «no» o lo que le quieras decir se lo paso a Claude. Va DESPUÉS de las
+        // respuestas directas de arriba: «¿qué hora es?» o «¿qué tengo hoy?» las contesta Jarvis, no Claude.
+        if claudeProgressAsked(q, route: route) { say(claudeStatus()); return }
+        if handleClaudeReply(q, route: route, byVoice: byVoice, say: say) { return }
 
         switch route {
         case .control:
@@ -171,6 +177,14 @@ extension AppModel {
             say(openProject(project))                  // abre solo enlaces https que tú le enseñaste
         case .askProject(let name):
             say(ProjectTalk.unknown(name))
+        case .tellClaude(let project, let instruction):
+            say(tellClaude(project, instruction: instruction, byVoice: byVoice))
+        case .claudeStatus:
+            say(claudeStatus())
+        case .claudeStop:
+            say(claudeStop())
+        case .gluedPaths:
+            say("Señor, las rutas llegaron pegadas en una sola línea y no puedo separarlas. Mándemelas una por línea, o una por mensaje, por ejemplo: «mi front está en /Users/…».")
         case .cantDo:
             say(Router.cantDoMessage)
         case .smallTalk:

@@ -109,6 +109,15 @@ struct RouterTests {
         #expect(Router.cantDoMessage.contains("todavía no puedo"))
     }
 
+    @Test("no finge que ejecuta pruebas ni que inicia programas")
+    func noFingeEjecutar() {
+        for q in ["ejecuta las pruebas", "inicia claude code", "corre las pruebas de cloud code", "configura el entorno", "arranca warp"] {
+            #expect(ruta(q) == .cantDo, "«\(q)»")
+        }
+        // Lo que SÍ hace sigue funcionando
+        #expect(ruta("jarvis ejecuta universidad") == .ultron(RoutineLink.university, reply: "Enseguida, señor. Abriendo Moodle, Q10 y GitHub."))
+    }
+
     // MARK: Controlar a Jarvis, cortesía y conversación
 
     @Test("control por voz")

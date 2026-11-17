@@ -1,0 +1,131 @@
+import Foundation
+import JarvisCore
+
+/// Jarvis como jefe de Claude Code: «dile a Claude que haga un testeo del módulo CDT» → Claude lo hace en tu proyecto, en
+/// segundo plano; cuando termina, Jarvis te cuenta (chat y, si estás hablando con él, voz) y tú le dices «sí, haz eso» o lo
+/// que quieras: Jarvis se lo pasa a la MISMA conversación de Claude. Ver `ClaudeRunner` y `ClaudeCode` para la seguridad.
+extension AppModel {
+    /// Cuánto tiempo, después de que Claude te cuenta algo, tu siguiente frase se le pasa a Claude.
+    private static let replyWindow: TimeInterval = 30 * 60
+
+    /// El proyecto del encargo: el que nombraste, o el último que abriste, o el único que hay.
+    private func claudeProject(_ named: Proyecto?) -> Proyecto? {
+        guard let book = ProjectsFile.load() else { return nil }
+        let last = UserDefaults.standard.string(forKey: Self.lastProjectKey)
+        return named
+            ?? book.proyectos.first { $0.nombre == last }
+            ?? (book.proyectos.count == 1 ? book.proyectos.first : nil)
+    }
+
+    /// Le encarga algo a Claude (`reply` = es tu respuesta a lo que Claude contó) y devuelve lo que Jarvis dice ahora.
+    func tellClaude(_ named: Proyecto?, instruction: String, reply: Bool = false, approved: Bool = false, byVoice: Bool = false) -> String {
+        guard ProjectsFile.load() != nil else { return Self.unreadable }
+        guard let project = claudeProject(named) else {
+            return "¿En qué proyecto, señor? Dígame, por ejemplo: «dile a Claude en Fingest que \(instruction.prefix(40))…»."
+        }
+        let runner = ClaudeRunner.shared
+        if runner.isRunning(project.nombre) {
+            return "Claude sigue trabajando en «\(project.nombre)», señor; lleva \(runner.minutes(project.nombre)) min. Le aviso cuando termine."
+        }
+        guard let clean = ProjectTalk.cleanPrompt(instruction) else { return "No entendí qué le digo a Claude, señor." }
+        let prompt = reply ? ClaudeCode.replyPrompt(clean, approved: approved) : ClaudeCode.firstPrompt(project: project.nombre, request: clean)
+        runner.awaitingReply = nil
+        let started = runner.start(project: project, prompt: prompt, approved: approved) { [weak self] result, stopped in
+            self?.claudeFinished(project.nombre, result, stopped: stopped, byVoice: byVoice)
+        }
+        switch started {
+        case .started:
+            UserDefaults.standard.set(project.nombre, forKey: Self.lastProjectKey)
+            return "Enseguida, señor. Claude ya está trabajando en «\(project.nombre)»; puede tardar unos minutos. Le cuento cuando termine, o pregúnteme «¿cómo va Claude?»."
+        case .alreadyRunning:
+            return "Claude sigue trabajando en «\(project.nombre)», señor."
+        case .notInstalled:
+            return "No encuentro Claude Code instalado en este Mac, señor."
+        case .noFolder:
+            return "El proyecto «\(project.nombre)» no tiene una carpeta que exista, señor. Enséñemela, por ejemplo: «mi front está en /Users/…»."
+        case .failed:
+            return "No pude arrancar a Claude, señor. Inténtelo de nuevo."
+        }
+    }
+
+    /// Claude terminó: se cuenta en el chat y, si estás hablando con Jarvis, por voz. Queda esperando tu respuesta.
+    private func claudeFinished(_ project: String, _ result: ClaudeCode.Result?, stopped: Bool, byVoice: Bool) {
+        if stopped { return }                       // ya se dijo «lo detuve»
+        guard let result else {
+            chat.append(ChatMessage(role: .assistant, text: "Claude no respondió en «\(project)», señor: se cortó o tardó demasiado."))
+            return
+        }
+        chat.append(ChatMessage(role: .assistant, text: ClaudeCode.chatText(project: project, result)))
+        if let note = ClaudeCode.deniedNote(result) { chat.append(ChatMessage(role: .assistant, text: note)) }
+        ClaudeRunner.shared.lastDenied = !result.denied.isEmpty
+        if !result.failed {
+            ClaudeRunner.shared.awaitingReply = project
+            ClaudeRunner.shared.awaitingSince = Date()
+        }
+        if byVoice || voice.active {
+            voice.replyByVoice = false
+            voice.say([.text(ClaudeCode.spoken(project: project, result))])
+        }
+    }
+
+    /// Tu frase después de que Claude contó algo: «sí», «no», o lo que quieras decirle. `true` si la tomó.
+    /// Solo se lo pasa a Claude si es una respuesta suya (un «sí/no» o una frase de conversación): una orden de Jarvis
+    /// («qué tengo hoy», «abre moodle») sigue su camino normal.
+    func handleClaudeReply(_ q: String, route: Router.Route, byVoice: Bool, say: (String) -> Void) -> Bool {
+        let runner = ClaudeRunner.shared
+        guard let name = runner.awaitingReply, let since = runner.awaitingSince else { return false }
+        guard Date().timeIntervalSince(since) < Self.replyWindow else {
+            runner.awaitingReply = nil
+            return false
+        }
+        let project = ProjectsFile.load()?.proyectos.first { $0.nombre == name }
+        // «Sí, autorizo» después de que a Claude se le negaron comandos: ahora sí puede usarlos (con los límites de siempre).
+        let approve = runner.lastDenied && (ProjectTalk.grantsPermission(q) || yesNoAnswer(q) == .yes)
+        if approve {
+            say(tellClaude(project, instruction: "Sí, autorizo. Haz lo que necesitabas hacer.", reply: true, approved: true, byVoice: byVoice))
+            return true
+        }
+        switch yesNoAnswer(q) {
+        case .no?:
+            runner.awaitingReply = nil
+            say("Entendido, señor. No le digo nada a Claude.")
+            return true
+        case .yes?:
+            say(tellClaude(project, instruction: "Sí, adelante con lo que propones.", reply: true, byVoice: byVoice))
+            return true
+        case nil:
+            break
+        }
+        switch route {
+        case .chat:
+            say(tellClaude(project, instruction: q, reply: true, byVoice: byVoice))
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// «¿Cómo va el proyecto?» mientras Claude trabaja: se contesta con el estado real, no con una improvisación del modelo.
+    func claudeProgressAsked(_ q: String, route: Router.Route) -> Bool {
+        guard case .chat = route, !ClaudeRunner.shared.runningNames.isEmpty else { return false }
+        return ProjectTalk.asksProgress(q)
+    }
+
+    func claudeStatus() -> String {
+        let runner = ClaudeRunner.shared
+        if let name = runner.runningNames.first {
+            return "Claude sigue trabajando en «\(name)», señor; lleva \(runner.minutes(name)) min."
+        }
+        if let name = runner.awaitingReply {
+            return "Claude ya terminó en «\(name)», señor, y espera lo que usted quiera decirle."
+        }
+        return "Claude no está trabajando en nada ahora, señor."
+    }
+
+    func claudeStop() -> String {
+        let stopped = ClaudeRunner.shared.stopAll()
+        ClaudeRunner.shared.awaitingReply = nil
+        return stopped.isEmpty ? "Claude no está trabajando en nada, señor."
+            : "Listo, señor. Detuve a Claude en «\(stopped.joined(separator: "», «"))». Si ya había cambiado archivos, esos cambios quedan."
+    }
+}

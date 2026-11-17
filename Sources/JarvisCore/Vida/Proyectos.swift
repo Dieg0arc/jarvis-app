@@ -336,6 +336,17 @@ public enum ProjectTalk {
         return out
     }
 
+    /// ¿Hay varias rutas en una MISMA línea? Pasa cuando al copiar y pegar se pierden los saltos de línea: como una ruta va
+    /// «hasta el final de la línea», quedarían todas fundidas en una sola, rota. Jarvis pide que las mandes una por línea.
+    public static func hasGluedPaths(_ text: String) -> Bool {
+        guard let start = try? NSRegularExpression(pattern: #"(?<![\w/.:])(?:/Users/[^/\s]+|~)/"#) else { return false }
+        for line in text.components(separatedBy: .newlines) {
+            let all = NSRange(line.startIndex..., in: line)
+            if start.numberOfMatches(in: line, range: all) >= 2 { return true }
+        }
+        return false
+    }
+
     /// Lo que dijiste con la voz, SIN enlaces ni rutas (lo que va dentro de «…/fingest-front» no cuenta como nombrar el proyecto).
     static func spokenPart(_ text: String) -> String {
         var s = text.replacingOccurrences(of: #"https?://\S+"#, with: " ", options: .regularExpression)
@@ -415,6 +426,8 @@ public enum ProjectTalk {
     /// local) y: o decir «proyecto/materia X», o nombrar uno que ya conozco junto a «link», «carpeta», «archivo»…
     /// (así «anota revisar este link» no se confunde con enseñar). `inspect` dice qué hay en cada ruta.
     public static func teach(_ text: String, book: ProjectBook, inspect: PathInspector = { _ in .missing }) -> ProjectDraft? {
+        // Si pegas texto con formato (negritas **así** o `código`), se quita: «**Fingest**» debe leerse «Fingest».
+        let text = text.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "`", with: "")
         let links = urls(in: text)
         let local = localURL(in: text)
         let refs = pathRefs(in: text)
@@ -459,7 +472,9 @@ public enum ProjectTalk {
     }
 
     private static let workStarts = ["voy a trabajar en", "vamos a trabajar en", "quiero trabajar en", "necesito trabajar en",
-                                     "estoy trabajando en", "ahora trabajo en"]
+                                     "estoy trabajando en", "ahora trabajo en",
+                                     "ejecuta el proyecto", "ejecuta mi proyecto", "abre el proyecto", "abre mi proyecto",
+                                     "inicia el proyecto", "inicia mi proyecto", "arranca el proyecto", "arranca mi proyecto"]
     private static let notAProject: Set<String> = [
         "mi", "mis", "la", "el", "los", "las", "un", "una", "unos", "unas", "esto", "eso", "esta", "este", "casa", "clase",
         "universidad", "uni", "gym", "gimnasio", "trabajo", "tarea", "tareas", "algo", "lo", "otra", "otro", "todo",
@@ -480,6 +495,92 @@ public enum ProjectTalk {
             }
         }
         return nil
+    }
+
+    // MARK: «Dile a Claude que…»
+
+    /// Una orden para Claude Code: lo que Jarvis le escribe y el proyecto (si lo nombraste).
+    public struct ClaudeOrder: Equatable, Sendable {
+        public let project: Proyecto?
+        public let instruction: String
+    }
+
+    private static let claudeCues: Set<String> = ["dile", "digas", "diga", "dices", "pidele", "escribele", "mandale",
+                                                  "ordenale", "indicale", "hazle", "pasale", "avisale"]
+    private static let claudeFillers: Set<String> = ["y", "le", "les", "lo", "dile", "digas", "diga", "dices", "dice", "di",
+                                                     "pidele", "escribele", "mandale", "ordenale", "indicale", "que", "para",
+                                                     "entonces", "a"]
+    /// Palabras de relleno que no cuentan como «contexto» antes de nombrar a Claude.
+    private static let claudeNoise: Set<String> = ["si", "pero", "jarvis", "necesito", "quiero", "por", "favor", "ok", "okay",
+                                                   "oye", "abre", "abras", "abrir"]
+    public static let maxPrompt = 1500
+
+    /// «Dile a Claude que haga un testeo del módulo CDT» → la instrucción para Claude Code. Solo con una orden clara
+    /// («dile…», «necesito que Claude revise…») y sin signo de pregunta. Si antes de nombrar a Claude dijiste bastante
+    /// contexto («necesito hacer un testeo al módulo CDT en Fingest, abre Claude Code y dile que verifique…»), se le pasa
+    /// tu mensaje completo para que no pierda ese contexto.
+    public static func claudeOrder(_ text: String, book: ProjectBook) -> ClaudeOrder? {
+        let plain = text.replacingOccurrences(of: "*", with: "").replacingOccurrences(of: "`", with: "")
+        guard !plain.contains("?"), !plain.contains("¿") else { return nil }
+        let w = ProjectBook.words(plain)
+        let cue = w.contains(where: claudeCues.contains) || (" " + w.joined(separator: " ") + " ").contains(" que claude ")
+        guard cue else { return nil }
+        let tokens = plain.split(whereSeparator: { $0.isWhitespace }).map(String.init)
+        func key(_ s: String) -> String { ProjectBook.key(punctuationTrimmed(s)) }
+        guard let i = tokens.firstIndex(where: { key($0) == "claude" }) else { return nil }
+        var j = i + 1
+        if j < tokens.count, key(tokens[j]) == "code" { j += 1 }
+        while j < tokens.count, claudeFillers.contains(key(tokens[j])) { j += 1 }
+        guard tokens.count - j >= 2 else { return nil }
+        let instruction = tokens[j...].joined(separator: " ")
+        let context = tokens[..<i].filter { t in
+            let k = key(t)
+            return !claudeFillers.contains(k) && !claudeCues.contains(k) && !claudeNoise.contains(k)
+        }
+        let message = context.count >= 4 ? tokens.joined(separator: " ") : instruction
+        guard let clean = cleanPrompt(message) else { return nil }
+        return ClaudeOrder(project: book.find(in: plain), instruction: clean)
+    }
+
+    /// El texto que se le escribe a Claude Code: sin saltos ni caracteres de control, sin «-» al inicio (no se confunde con
+    /// una opción) y de largo limitado.
+    public static func cleanPrompt(_ s: String) -> String? {
+        let spaced = s.unicodeScalars.map { ($0.value < 32 || $0.value == 127) ? " " : String($0) }.joined()
+        var t = spaced.split(whereSeparator: { $0 == " " }).joined(separator: " ")
+        t = String(t.drop(while: { $0 == "-" || $0 == " " }))
+        if t.count > maxPrompt { t = String(t.prefix(maxPrompt)) }
+        return t.count >= 3 ? t : nil
+    }
+
+    private static func hasPhrase(_ text: String, _ phrases: [String]) -> Bool {
+        let t = " " + ProjectBook.words(text).joined(separator: " ") + " "
+        return phrases.contains { t.contains(" \($0) ") }
+    }
+
+    /// «Cómo va Claude», «ya terminó Claude»: pregunta por el trabajo en marcha.
+    public static func asksClaudeStatus(_ text: String) -> Bool {
+        hasPhrase(text, ["como va claude", "como va claude code", "que hace claude", "que esta haciendo claude", "en que va claude",
+                         "ya termino claude", "ya acabo claude", "claude ya termino", "claude ya acabo", "como le va a claude",
+                         "como va con claude", "como va el trabajo de claude"])
+    }
+
+    /// «¿Cómo va?», «¿ya terminó?» (sin nombrar a Claude): solo vale mientras Claude está trabajando.
+    public static func asksProgress(_ text: String) -> Bool {
+        hasPhrase(text, ["como va", "como vamos", "como va el proyecto", "ya termino", "ya acabo", "ya esta", "en que va",
+                         "cuanto falta", "que tal va", "como vas"])
+    }
+
+    /// «Sí, autorizo», «te autorizo», «permitido»: la autorización de verdad (no un simple «sí»).
+    public static func grantsPermission(_ text: String) -> Bool {
+        hasPhrase(text, ["si autorizo", "autorizo", "te autorizo", "autorizado", "tienes permiso", "te doy permiso", "permitido",
+                         "si autoriza", "si lo autorizo", "autorizalo", "autoriza"])
+    }
+
+    /// «Cancela a Claude», «detén a Claude»: parar lo que esté haciendo.
+    public static func wantsClaudeStopped(_ text: String) -> Bool {
+        hasPhrase(text, ["cancela a claude", "cancela claude", "cancelar a claude", "deten a claude", "deten claude", "detener a claude",
+                         "para a claude", "parar a claude", "frena a claude", "aborta a claude", "cancela a claude code",
+                         "deten a claude code", "para a claude code"])
     }
 
     // MARK: Lo que Jarvis dice

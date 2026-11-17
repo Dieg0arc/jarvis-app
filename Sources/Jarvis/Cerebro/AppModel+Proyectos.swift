@@ -6,7 +6,7 @@ import JarvisCore
 /// enlaces, una pestaña de Warp por terminal (Claude Code en el front, los servidores), sus archivos y, cuando el servidor
 /// responde, la dirección local. Nada de lo que digas se convierte en un comando: ver `ProjectLauncher`.
 extension AppModel {
-    private static let unreadable =
+    static let unreadable =
         "No puedo leer proyectos.json, señor, y no quiero sobrescribirlo. Revíselo en openjarvis-local y vuelva a intentarlo."
 
     /// Entendió que le enseñas un proyecto: pregunta antes de guardar (la respuesta «sí/no» la toma `sendMessage`).
@@ -31,8 +31,11 @@ extension AppModel {
         return ProjectTalk.saved(draft, result: result)
     }
 
+    static let lastProjectKey = "lastProject"
+
     /// «Voy a trabajar en Fingest»: abre todo lo del proyecto y cuenta qué abrió.
     func openProject(_ project: Proyecto) -> String {
+        UserDefaults.standard.set(project.nombre, forKey: Self.lastProjectKey)
         let config = RoutineConfig.load()
         let links = config.openLinks(project.enlaces)
         let terminals = ProjectLauncher.openTerminals(of: project)
