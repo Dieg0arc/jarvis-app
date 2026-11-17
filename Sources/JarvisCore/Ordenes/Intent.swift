@@ -31,6 +31,9 @@ public enum Intent {
         "he actualizado", "he marcado", "he creado", "he agregado", "he anadido", "he cambiado",
         "he modificado", "he completado", "he editado", "ya marque", "ya cambie", "ya cree", "ya actualice",
         "ha sido actualizada", "ha sido marcada", "ha sido creada",
+        // Afirmar que ya se hizo algo de verdad (Claude, comandos, apps): en charla libre nada de eso ocurre.
+        "le he encargado", "he encargado", "le encargue", "le he pedido a claude", "le pedi a claude", "he ejecutado", "he abierto", "he iniciado",
+        "he lanzado", "he realizado", "ya lo ejecute", "ya lo abri", "ya lo hice", "ya esta hecho", "ya lo envie", "he enviado", "he sincronizado",
     ]
 
     public static func claimsAction(_ reply: String) -> Bool {

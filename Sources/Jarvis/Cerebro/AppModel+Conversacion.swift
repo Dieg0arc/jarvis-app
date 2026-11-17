@@ -159,7 +159,7 @@ extension AppModel {
         if case .news = route { opensSomething = true }
         if case .newsAsk = route { opensSomething = true }      // «novedades del gym» no es «¿qué me toca en el gym?»
         switch route {                                          // tus proyectos tampoco son preguntas de la libreta
-        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .runCommand, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
+        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .runCommand, .syncRepos, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
         default: break
         }
         if !opensSomething, let book = liveLife, let a = LifeAnswers.answer(q, now: now, book: book) {
@@ -217,6 +217,8 @@ extension AppModel {
             say(claudeStop())
         case .askProjectName:
             say(ProjectTalk.askName)
+        case .syncRepos(let project, let only):
+            say(syncRepos(project, only: only))
         case .openApp(let name):
             say(offerOpenApp(name))
         case .runCommand(let req):
@@ -285,7 +287,7 @@ extension AppModel {
             let reply = try await jarvis.chat(q, history: history, system: system)
             if Intent.claimsAction(reply) {
                 // En charla libre no se escribe nada: no dejamos pasar un «ya lo hice» falso.
-                chat.append(ChatMessage(role: .assistant, text: "No cambié nada, señor. Dígame qué tarea y qué quiere cambiar, y le muestro una tarjeta para confirmar."))
+                chat.append(ChatMessage(role: .assistant, text: "No hice nada con eso, señor, y no quiero que lo dé por hecho. Dígame la orden otra vez: una tarea («anota…»), un comando («ejecuta el comando…»), «haz git pull» o «abre Spotify»."))
             } else {
                 chat.append(ChatMessage(role: .assistant, text: Self.humanized(reply)))
             }

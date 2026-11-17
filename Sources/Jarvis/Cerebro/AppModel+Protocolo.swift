@@ -56,6 +56,39 @@ extension AppModel {
         return ProjectProtocol.startText(project, repoCount: targets.count)
     }
 
+    /// «Haz git pull en el front y el back» / «sincroniza con GitHub»: lo hace Jarvis con git (solo avance rápido: nunca mezcla ni pisa
+    /// tus cambios; si chocan, git se niega y se cuenta). Pedirlo ES la orden: no pregunta de nuevo.
+    func syncRepos(_ named: Proyecto?, only: String?) -> String {
+        guard let book = ProjectsFile.load() else { return Self.unreadable }
+        let last = UserDefaults.standard.string(forKey: Self.lastProjectKey)
+        guard let project = named ?? book.proyectos.first(where: { $0.nombre == last }) ?? (book.proyectos.count == 1 ? book.proyectos.first : nil) else {
+            return "¿En qué proyecto, señor? Dígame, por ejemplo: «haz git pull en Fingest»."
+        }
+        UserDefaults.standard.set(project.nombre, forKey: Self.lastProjectKey)
+        let targets = ProjectProtocol.repoTargets(of: project).filter { t in
+            guard case .folder = ProjectLauncher.inspect(t.folder) else { return false }
+            return only.map { t.label.hasPrefix($0) } ?? true
+        }
+        guard !targets.isEmpty else { return "«\(project.nombre)» no tiene carpetas\(only.map { " de \($0.lowercased())" } ?? "") que sincronizar, señor." }
+        Task { @MainActor [weak self] in
+            let reports: [RepoReport] = await Task.detached {
+                targets.map { t -> RepoReport in
+                    let r = GitSync.inspect(folder: t.folder, label: t.label)
+                    return ProjectProtocol.decide(r, explicit: true) == .pull ? GitSync.fastForward(r, explicit: true) : r
+                }
+            }.value
+            guard let self else { return }
+            let text = "Listo, señor. Así quedó el git pull de «\(project.nombre)»:\n" + reports.map { "• " + ProjectProtocol.syncLine($0) }.joined(separator: "\n")
+            self.chat.append(ChatMessage(role: .assistant, text: text))
+            if self.voice.active {
+                self.voice.replyByVoice = false
+                let bad = reports.contains { if case .blocked = ProjectProtocol.decide($0, explicit: true) { return true } else { return $0.pullFailed } }
+                self.voice.say([.text(bad ? "Señor, el pull terminó con avisos; el detalle está en pantalla." : "Listo, señor. Los repositorios quedaron al día.")])
+            }
+        }
+        return "Enseguida, señor. Hago el git pull en \(targets.count == 1 ? "1 repositorio" : "\(targets.count) repositorios") de «\(project.nombre)» (solo avance rápido: no piso sus cambios)."
+    }
+
     /// Dijiste «sí» a «¿levanto igual?»: se sigue SIN descargar nada de lo que se detuvo.
     func continueProtocol(_ pending: PendingProtocol) {
         protocolRunning = true

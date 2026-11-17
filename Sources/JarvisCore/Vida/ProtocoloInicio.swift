@@ -49,13 +49,14 @@ public enum ProjectProtocol {
     }
 
     /// Qué hacer con un repositorio. Lo único que se integra solo es un avance rápido en un árbol limpio.
-    public static func decide(_ r: RepoReport) -> Decision {
+    /// `explicit`: Diego pidió el pull él mismo («haz git pull»): los cambios locales ya no detienen (git se niega solo si chocan con lo que baja).
+    public static func decide(_ r: RepoReport, explicit: Bool = false) -> Decision {
         guard r.isRepo else { return .skip("no es un repositorio de git") }
         if r.conflicts { return .blocked("tiene conflictos de git pendientes") }
         if r.fetchFailed { return .blocked("no pude consultar GitHub (¿sin internet o sin permiso?)") }
         guard r.branch != nil else { return .blocked("no está en ninguna rama (cabeza suelta)") }
         guard r.hasRemote else { return .skip("su rama no tiene una rama en GitHub con la que compararla") }
-        if r.behind > 0 && r.dirty { return .blocked("tiene cambios sin guardar y en GitHub hay \(plural(r.behind, "cambio nuevo", "cambios nuevos")); descargar podría pisarlos") }
+        if r.behind > 0 && r.dirty && !explicit { return .blocked("tiene cambios sin guardar y en GitHub hay \(plural(r.behind, "cambio nuevo", "cambios nuevos")); descargar podría pisarlos") }
         if r.behind > 0 && r.ahead > 0 { return .blocked("su rama y la de GitHub se separaron (\(plural(r.ahead, "commit suyo", "commits suyos")) y \(plural(r.behind, "de GitHub", "de GitHub")))") }
         if r.behind > 0 { return .pull }
         return .upToDate
@@ -91,12 +92,14 @@ public enum ProjectProtocol {
         var s = "\(r.label): "
         guard r.isRepo else { return s + "no es un repositorio de git, no pude sincronizarlo." }
         s += r.branch.map { "rama \($0)" } ?? "sin rama"
-        if r.pulled > 0 {
+        if r.pullFailed {
+            s += ", NO pude descargar los cambios nuevos\(r.dirty ? ": chocan con sus cambios locales sin guardar" : "")."
+        } else if r.pulled > 0 {
             s += ", descargué \(plural(r.pulled, "cambio nuevo", "cambios nuevos")) de GitHub."
         } else { switch decide(r) {
         case .skip(let why): s += ", \(why)."
         case .blocked(let why): s += ", NO sincronizado: \(why)."
-        case .pull: s += r.pullFailed ? ", NO pude descargar los cambios nuevos." : ", descargué \(plural(r.pulled, "cambio nuevo", "cambios nuevos")) de GitHub."
+        case .pull: s += r.pullFailed ? ", NO pude descargar los cambios nuevos\(r.dirty ? ": chocan con sus cambios locales sin guardar" : "")." : ", descargué \(plural(r.pulled, "cambio nuevo", "cambios nuevos")) de GitHub."
         case .upToDate: s += ", al día con GitHub."
         } }
         if r.dirty && r.behind == 0 { s += " Tiene cambios locales sin guardar (no los toqué)." }

@@ -380,6 +380,22 @@ enum ProyectosTest {
         r = await decir("no")
         check(r.texto.contains("No levanto los servidores") && m.pendingProtocol == nil, "«no» → no levanta nada: «\(r.texto.prefix(50))»")
 
+        print("\n== «Dile a Claude que haga git pull» / «Get Pool»: lo hace Jarvis con git, sin pausas (git real) ==")
+        subir(backB, "para-el-pull.txt")
+        RoutineConfig.abiertoEnPruebas = []
+        let antesChat = m.chat.count
+        m.input = "necesito que le digas a claude que haga Get Pool tanto en front como en backend en Proto"; m.sendMessage(byVoice: false)
+        for _ in 0..<100 where !m.chat.dropFirst(antesChat).contains(where: { $0.text.contains("git pull de «Proto»") }) { try? await Task.sleep(nanoseconds: 200_000_000) }
+        let pull = m.chat.dropFirst(antesChat).first { $0.text.contains("git pull de «Proto»") }?.text ?? ""
+        print(pull.split(separator: "\n").map { "   | \($0)" }.joined(separator: "\n"))
+        check(!pull.isEmpty && RoutineConfig.abiertoEnPruebas.allSatisfy { !$0.hasPrefix("claude:") }, "no se lo pasa a Claude: lo hace Jarvis directo")
+        check(pull.contains("Frontend (front-a)") && pull.contains("Backend (back-a)"), "el pull cubre front y backend")
+        check(pull.contains("Backend (back-a): rama dev, descargué 1 cambio") && fm.fileExists(atPath: backA.appendingPathComponent("para-el-pull.txt").path), "descargó lo nuevo del backend (git real)")
+        check(pull.contains("Frontend (front-a): rama dev, descargué 1 cambio") && fm.fileExists(atPath: frontA.appendingPathComponent("front-nuevo2.txt").path)
+              && fm.fileExists(atPath: frontA.appendingPathComponent("local.txt").path),
+              "en el frontend con cambios locales también descargó, y TU archivo local sigue ahí")
+        m.pendingAuth = nil
+
         print("\n\(SondaTest.bad == 0 ? "TODO BIEN" : "HAY \(SondaTest.bad) FALLOS")")
     }
 }

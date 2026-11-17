@@ -75,9 +75,9 @@ enum GitSync {
     }
 
     /// Integra lo que falta con avance rápido. Solo se llama cuando `ProjectProtocol.decide` dijo `.pull`.
-    nonisolated static func fastForward(_ report: RepoReport) -> RepoReport {
+    nonisolated static func fastForward(_ report: RepoReport, explicit: Bool = false) -> RepoReport {
         var r = report
-        guard ProjectProtocol.decide(r) == .pull, let b = r.branch else { return r }
+        guard ProjectProtocol.decide(r, explicit: explicit) == .pull, let b = r.branch else { return r }
         var upstream = run(r.folder, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])
         if upstream.status != 0 { upstream = Result(status: 0, out: "origin/\(b)") }
         let m = run(r.folder, ["merge", "--ff-only", upstream.out], timeout: 60)

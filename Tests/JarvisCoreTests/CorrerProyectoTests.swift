@@ -549,3 +549,69 @@ struct ClaudeAutorizadosTests {
         #expect(ActionTalk.askClaudeDirty(project: "Fingest", folders: ["/a/frontend_fingest"]).contains("frontend_fingest"))
     }
 }
+
+@Suite("Lo que se vio en pantalla: «has lo que te pedí», «Get Pool» y el git pull")
+struct PantallaGitPullTests {
+    let fingest = ProjectBook(proyectos: [Proyecto(nombre: "Fingest", terminales: [
+        Terminal(nombre: "backend", carpeta: "/Users/diego/Projects/softure_fingest", comandos: ["claude"]),
+        Terminal(nombre: "front", carpeta: "/Users/diego/Projects/frontend_fingest", comandos: ["claude"])])])
+
+    @Test("«has lo que te pedí» (así lo dictó) y parecidos autorizan; las órdenes nuevas no")
+    func autorizaFrases() {
+        for q in ["has lo que te pedi", "haz lo que te pedí", "hazlo ya", "sí, hazlo", "adelante con eso", "procede", "hazlo igual", "sí, lo autorizo", "haz eso"] {
+            #expect(ActionTalk.answer(q) == .yes, "«\(q)»")
+        }
+        for q in ["no", "no, mejor no", "cancela"] { #expect(ActionTalk.answer(q) != .yes, "«\(q)»") }
+        for q in ["dale play a mi playlist", "abre spotify", "sí pero antes dime las tareas de hoy", "qué hora es", "haz una tarea para mañana"] {
+            #expect(ActionTalk.answer(q) == nil, "«\(q)» es otra orden, no un sí")
+        }
+    }
+
+    @Test("el dictado de «git pull»: «Get Pool», «girlpool», «git pul»")
+    func dictado() {
+        for q in ["corre Get Pool", "hiciste Girlpool", "haz git pul", "hazme un get pool", "yit pull"] {
+            #expect(ActionTalk.normalizeDictation(q).lowercased().contains("git pull"), "«\(q)»")
+        }
+        #expect(ActionTalk.normalizeDictation("abre git hub") == "abre git hub")           // no toca lo demás
+        #expect(ActionTalk.normalizeDictation("el pool de la piscina") == "el pool de la piscina")
+    }
+
+    @Test("«haz git pull en front y backend» y «dile a Claude que haga git pull» lo hace Jarvis directo")
+    func sync() {
+        for q in ["necesito que le digas a claude que haga git pull tanto en front como en backend", "haz git pull", "corre Get Pool", "sincroniza con GitHub",
+                  "trae los cambios de github", "actualiza los repositorios", "haz pull en fingest"] {
+            guard case .syncRepos = Router.decide(q, projects: fingest) else { Issue.record("«\(q)» debía ser un git pull, salió \(Router.decide(q, projects: fingest))"); continue }
+        }
+        guard case .syncRepos(let p, let only) = Router.decide("haz git pull en el front de fingest", projects: fingest) else { Issue.record("sin ruta"); return }
+        #expect(p?.nombre == "Fingest" && only == "Frontend")
+        guard case .syncRepos(_, let ambos) = Router.decide("haz git pull tanto en front como en backend", projects: fingest) else { Issue.record("sin ruta"); return }
+        #expect(ambos == nil)
+        for q in ["haz git push", "no hagas pull", "qué es un git pull", "anota hacer git pull"] {
+            if case .syncRepos = Router.decide(q, projects: fingest) { Issue.record("«\(q)» no es un pull") }
+        }
+    }
+
+    @Test("con pull pedido por ti, los cambios locales no detienen (git se niega solo si chocan); sin pedirlo sí")
+    func explicito() {
+        var r = RepoReport(label: "Frontend (f)", folder: "/x"); r.branch = "main"; r.behind = 2; r.dirty = true
+        #expect(ProjectProtocol.decide(r, explicit: true) == .pull)
+        guard case .blocked = ProjectProtocol.decide(r) else { Issue.record("en el protocolo sí debe detenerse"); return }
+        r.ahead = 1
+        guard case .blocked = ProjectProtocol.decide(r, explicit: true) else { Issue.record("ramas separadas siempre detienen"); return }
+        var fallo = RepoReport(label: "F", folder: "/x"); fallo.branch = "main"; fallo.behind = 1; fallo.dirty = true; fallo.pullFailed = true
+        #expect(ProjectProtocol.syncLine(fallo).contains("chocan con sus cambios locales"))
+    }
+
+    @Test("el modelo no puede decir que ya le encargó algo a Claude")
+    func sinMentir() {
+        for r in ["Le he encargado a Claude Code que realice el git pull", "He ejecutado el comando", "Ya lo ejecuté", "He abierto Spotify"] {
+            #expect(Intent.claimsAction(r), "«\(r)»")
+        }
+        #expect(!Intent.claimsAction("Tiene tres tareas pendientes."))
+    }
+
+    @Test("el dictado de comandos entra al vocabulario")
+    func vocabulario() {
+        #expect(DictationVocabulary.contextual().contains("git pull"))
+    }
+}

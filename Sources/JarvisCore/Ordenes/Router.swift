@@ -41,6 +41,8 @@ public enum Router {
         case runProject(Proyecto?)
         /// «¿Qué proyectos tienes?» / «¿tienes uno llamado Fingest?»: responde el código con lo guardado (texto ya armado).
         case projectsInfo(String)
+        /// «Haz git pull en front y backend» / «sincroniza con GitHub»: Jarvis lo hace él mismo con git (solo avance rápido, sin pisar nada).
+        case syncRepos(Proyecto?, only: String?)
         /// «Abre Spotify»: una app de este Mac. Se pregunta antes de abrirla.
         case openApp(String)
         /// «Ejecuta el comando npm test en Fingest»: se muestra tal cual y se corre solo con tu sí.
@@ -112,6 +114,7 @@ public enum Router {
 
     public static func decide(_ text: String, hasRecentContext: Bool = false, projects: ProjectBook = ProjectBook(), lastProject: String? = nil,
                               inspect: PathInspector = { _ in .missing }) -> Route {
+        let text = ActionTalk.normalizeDictation(text)             // «get pool» → «git pull»
         let t = spaced(text)
         let w = words(text)
         guard !w.isEmpty else { return .chat }
@@ -156,6 +159,11 @@ public enum Router {
             // «agrega esta canción a mi playlist» no es una tarea
             if musicWords.contains(where: { t.contains(" \($0) ") }) { return .cantDo }
             return .createTask(hasTitle: creationTitle(text) != nil)
+        }
+
+        // 3-) «Haz git pull en el front y el back», «dile a Claude que haga git pull», «sincroniza con GitHub»: lo hace Jarvis directo.
+        if !isQuestion || isPolite, ProjectTalk.wantsSync(text) {
+            return .syncRepos(projects.find(in: text), only: ProjectTalk.syncScope(text))
         }
 
         // 3a) «Cancela a Claude» / «¿cómo va Claude?»: controlar el trabajo que Claude está haciendo

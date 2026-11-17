@@ -765,6 +765,28 @@ public enum ProjectTalk {
         return "Tengo guardado\(names.count > 1 ? "s" : ""): \(list)."
     }
 
+    // MARK: «Haz git pull»: sincronizar con GitHub
+
+    /// «Git pull», «sincroniza con GitHub», «trae los cambios de GitHub», «actualiza los repositorios». No es «git push».
+    public static func wantsSync(_ text: String) -> Bool {
+        let t = " " + ProjectBook.words(text).joined(separator: " ") + " "
+        if t.contains(" git push ") || t.contains(" no hagas ") { return false }
+        if [" git pull ", " git fetch ", " hacer pull ", " haz pull ", " hagas pull ", " un pull ", " el pull "].contains(where: { t.contains($0) }) { return true }
+        let sync = [" sincroniza ", " sincronizar ", " sincronices ", " sincronizame ", " actualiza ", " actualizar ", " actualices ", " trae ", " traer ", " baja ", " descarga ", " descargar "]
+        let what = [" repositorios ", " repositorio ", " repos ", " github ", " los cambios de github ", " cambios nuevos "]
+        return sync.contains(where: { t.contains($0) }) && what.contains(where: { t.contains($0) })
+    }
+
+    /// «Solo en el front» / «en el backend» / «en los dos»: nil = todos los repositorios del proyecto.
+    public static func syncScope(_ text: String) -> String? {
+        let w = Set(ProjectBook.words(text))
+        let front = !w.isDisjoint(with: ["front", "frontend", "cliente"])
+        let back = !w.isDisjoint(with: ["back", "backend", "servidor"])
+        if front && !back { return "Frontend" }
+        if back && !front { return "Backend" }
+        return nil
+    }
+
     // MARK: «Dile a Claude que…»
 
     /// Una orden para Claude Code: lo que Jarvis le escribe y el proyecto (si lo nombraste).

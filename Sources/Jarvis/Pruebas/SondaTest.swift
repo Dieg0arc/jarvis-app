@@ -198,6 +198,7 @@ enum SondaTest {
             case .tellClaude(let p, let i): print("   → CLAUDE CODE hace el encargo en «\(p?.nombre ?? "el último proyecto")»: «\(i.prefix(120))»")
             case .claudeStatus: print("   → pregunta cómo va Claude")
             case .claudeStop: print("   → cancela a Claude")
+            case .syncRepos(let p, let o): print("   → git pull (avance rápido) en \(o ?? "todos los repositorios") de «\(p?.nombre ?? "el último proyecto")»")
             case .openApp(let n): print("   → pregunta si abre la app «\(n)» (la abre solo con tu sí)")
             case .runCommand(let c): print("   → muestra el comando «\(c.command)» y espera tu sí (\(c.inWarp ? "en Warp" : "en segundo plano"))")
             case .projectsInfo(let t): print("   → dice qué proyectos tiene guardados: «\(t.prefix(100))»")

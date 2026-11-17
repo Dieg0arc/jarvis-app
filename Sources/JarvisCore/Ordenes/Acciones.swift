@@ -156,14 +156,44 @@ public enum ActionTalk {
 
     // MARK: Tu respuesta
 
-    /// Tu «sí» o «no» a una autorización: solo cuenta si la frase es SOLO eso (corta). «Sí, autorizo», «hazlo», «dale», «no».
+    /// Frases largas que TAMBIÉN son un sí (no solo «sí»): «haz lo que te pedí», «hazlo ya», «adelante con eso»… (el dictado a veces dice «has»).
+    private static let yesPhrases = [
+        " haz lo que te pedi ", " has lo que te pedi ", " haz lo que te pedia ", " haz lo que te dije ", " has lo que te dije ", " lo que te pedi ",
+        " hazlo ya ", " hazlo ahora ", " hazlo por favor ", " si hazlo ", " si adelante ", " adelante con eso ", " adelante hazlo ", " si procede ",
+        " procede ", " continua ", " continua con eso ", " ejecutalo ", " ejecutalo ya ", " correlo ", " dale hazlo ", " si dale ", " claro hazlo ",
+        " si claro ", " por supuesto hazlo ", " si lo autorizo ", " si te autorizo ", " lo autorizo ", " autorizado hazlo ", " confirmo ", " si confirmo ",
+        " haz eso ", " has eso ", " hazlo igual ", " hazlo de todas formas ", " igual hazlo ", " si igual ",
+    ]
+    private static let holdOn: Set<String> = ["pero", "antes", "primero", "mejor", "tambien", "ademas", "espera", "espere", "no"]
+
+    /// Tu «sí» o «no» a una autorización. Una respuesta corta («sí», «hazlo», «sí, autorizo», «no») o una frase que de verdad dice que sí
+    /// («haz lo que te pedí»). Una orden nueva («abre spotify», «qué hora es») no cuenta: cancela la pregunta y se atiende.
     public static func answer(_ text: String) -> MorningRoutine.YesNo? {
-        guard ProjectTalk.isPlainAnswer(text) else { return nil }
-        if let a = MorningRoutine.yesNo(text) { return a }
-        let w = Set(MorningRoutine.words(text))
-        if !w.isDisjoint(with: ["hazlo", "autorizo", "autoriza", "hagale", "haga", "vale", "correcto", "seguro", "supuesto", "obvio", "sip", "aja", "listo"]) { return .yes }
-        if !w.isDisjoint(with: ["nop", "nope"]) { return .no }
-        return nil
+        if ProjectTalk.isPlainAnswer(text) {
+            if let a = MorningRoutine.yesNo(text) { return a }
+            let w = Set(MorningRoutine.words(text))
+            if !w.isDisjoint(with: ["hazlo", "autorizo", "autoriza", "hagale", "haga", "vale", "correcto", "seguro", "supuesto", "obvio", "sip", "aja", "listo"]) { return .yes }
+            if !w.isDisjoint(with: ["nop", "nope"]) { return .no }
+        }
+        let words = MorningRoutine.words(text)
+        guard words.count <= 10, Set(words).isDisjoint(with: holdOn) else { return nil }
+        let t = " " + words.joined(separator: " ") + " "
+        return yesPhrases.contains(where: { t.contains($0) }) ? .yes : nil
+    }
+
+    // MARK: Cómo se oye lo que dices (dictado)
+
+    /// «Get pool», «girlpool», «git pul» → «git pull». El dictado en español destroza las palabras de programación; esto las arregla
+    /// ANTES de entender la frase. Solo cambia esas palabras.
+    public static func normalizeDictation(_ text: String) -> String {
+        var s = text
+        let rules: [(String, String)] = [
+            (#"(?i)\bgirl\s*pool\b"#, "git pull"),
+            (#"(?i)\b(?:get|git|yit|guit|jit|gui|girl)\s+(?:pool|pull|pul|poll|pol|bull|pur|pulled)\b"#, "git pull"),
+            (#"(?i)\b(?:get|yit|guit|jit|girl)\s+(status|commit|push|fetch|clone|diff|log|stash|checkout|branch|merge)\b"#, "git $1"),
+        ]
+        for (p, r) in rules { s = s.replacingOccurrences(of: p, with: r, options: .regularExpression) }
+        return s
     }
 
     // MARK: Lo que Jarvis dice
