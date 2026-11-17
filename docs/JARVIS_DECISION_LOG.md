@@ -215,6 +215,7 @@ Estas ideas ya estaban anotadas en `ESTADO.md` o surgieron en la auditoría. Est
 | Saludo diario con novedades | ESTADO.md | Fase 7 |
 | Dictado con vocabulario propio | Auditoría | Fase 0 |
 | Control de música (pausa, siguiente, volumen) | Auditoría (`cantDo`) | Fase 5 |
+| Correr / desplegar el proyecto por chat o voz (Warp + el comando de cada carpeta, sin Claude) | Diego, 16-nov-2026 | **Hecha de inmediato** por orden expresa: «dile a Claude» no era lo que esperaba y le impedía usar Jarvis (excepción §3.1.2). Solo local (nunca publica) y solo comandos de la lista cerrada |
 
 ## 6. Historial de versiones del plan
 

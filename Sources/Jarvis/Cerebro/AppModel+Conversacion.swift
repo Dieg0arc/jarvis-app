@@ -177,6 +177,8 @@ extension AppModel {
             say(openProject(project))                  // abre solo enlaces https que tú le enseñaste
         case .askProject(let name):
             say(ProjectTalk.unknown(name))
+        case .runProject(let project):
+            say(runProject(project))                   // Warp + el comando de cada carpeta; nada de enlaces ni de Claude
         case .tellClaude(let project, let instruction):
             say(tellClaude(project, instruction: instruction, byVoice: byVoice))
         case .claudeStatus:

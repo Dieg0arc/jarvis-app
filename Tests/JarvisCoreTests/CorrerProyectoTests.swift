@@ -1,0 +1,64 @@
+import Testing
+import Foundation
+@testable import JarvisCore
+
+@Suite("Correr el proyecto: Warp y el comando de cada carpeta")
+struct CorrerProyectoTests {
+    private let libro = ProjectBook(proyectos: [Proyecto(nombre: "Fingest", alias: ["fin gest"])])
+
+    private func ruta(_ frase: String) -> Router.Route { Router.decide(frase, projects: libro) }
+    private func esCorrer(_ frase: String) -> Bool { if case .runProject = ruta(frase) { return true } else { return false } }
+
+    @Test("«corre», «despliega», «levanta»… el proyecto o el servidor lo levantan (sin Claude)")
+    func frasesQueSi() {
+        for f in ["corre el proyecto", "despliega el proyecto", "despliega fingest", "corre fingest", "levanta el servidor",
+                  "levanta el proyecto de fingest", "arranca el back", "inicia el servidor", "enciende el front", "ejecuta el servidor",
+                  "puedes correr el proyecto", "necesito que despliegues el proyecto", "despliega mi app", "pon a correr el servidor"] {
+            #expect(esCorrer(f), "«\(f)» → \(ruta(f))")
+        }
+    }
+
+    @Test("el nombre del proyecto llega en la ruta; sin nombre va vacío (se usa el último)")
+    func nombre() {
+        if case .runProject(let p) = ruta("despliega fin gest") { #expect(p?.nombre == "Fingest") } else { Issue.record("no es runProject") }
+        if case .runProject(let p) = ruta("corre el proyecto") { #expect(p == nil) } else { Issue.record("no es runProject") }
+    }
+
+    @Test("lo que NO es correr el proyecto sigue su camino")
+    func frasesQueNo() {
+        #expect(!esCorrer("corre las pruebas del proyecto"))
+        #expect(!esCorrer("corre el testeo de fingest"))
+        #expect(!esCorrer("voy a trabajar en Fingest"))
+        #expect(!esCorrer("ejecuta el proyecto Fingest"), "«ejecuta el proyecto» sigue abriendo todo")
+        #expect(!esCorrer("ejecuta universidad"))
+        #expect(!esCorrer("¿qué es desplegar un proyecto?"))
+        #expect(!esCorrer("anota correr el proyecto mañana"), "una tarea sigue siendo una tarea")
+        if case .tellClaude = ruta("dile a claude que corra el proyecto y avísame") {} else { Issue.record("con «dile a Claude» debe seguir siendo un encargo a Claude") }
+    }
+
+    @Test("el comando se elige por los scripts y el gestor; nada fuera de la lista cerrada")
+    func comando() {
+        #expect(ProjectTalk.serverCommand(scripts: ["dev", "build"], lockfiles: []) == "npm run dev")
+        #expect(ProjectTalk.serverCommand(scripts: ["dev"], lockfiles: ["pnpm-lock.yaml"]) == "pnpm dev")
+        #expect(ProjectTalk.serverCommand(scripts: ["dev"], lockfiles: ["yarn.lock"]) == "yarn dev")
+        #expect(ProjectTalk.serverCommand(scripts: ["dev"], lockfiles: ["bun.lockb"]) == "bun dev")
+        #expect(ProjectTalk.serverCommand(scripts: ["start", "test"], lockfiles: []) == "npm start")
+        #expect(ProjectTalk.serverCommand(scripts: ["dev", "start"], lockfiles: []) == "npm run dev", "dev manda sobre start")
+        #expect(ProjectTalk.serverCommand(scripts: ["build", "test"], lockfiles: []) == nil)
+        for s in [Set(["dev"]), Set(["start"])] {
+            for l in [Set<String>(), ["pnpm-lock.yaml"], ["yarn.lock"], ["bun.lock"]] {
+                if let c = ProjectTalk.serverCommand(scripts: s, lockfiles: l) { #expect(ProjectBook.allowedCommands.contains(c)) }
+            }
+        }
+    }
+
+    @Test("lo que Jarvis cuenta: qué levantó, o por qué no pudo")
+    func textos() {
+        let p = Proyecto(nombre: "Fingest")
+        let t = ProjectTalk.running(p, started: [("front servidor", "npm run dev"), ("back servidor", "npm start")], waitingLocal: "http://localhost:5173/")
+        #expect(t.contains("front servidor con npm run dev") && t.contains("back servidor con npm start") && t.contains("localhost:5173"))
+        #expect(ProjectTalk.running(p, started: [], waitingLocal: nil).contains("No encontré cómo correr"))
+        #expect(ProjectTalk.noProjectToRun(known: []).contains("Enséñeme"))
+        #expect(ProjectTalk.noProjectToRun(known: ["Fingest", "Zaza"]).contains("Fingest, Zaza"))
+    }
+}

@@ -17,12 +17,13 @@
 - **Voz fase 1**: modo conversación (20–30 s sin decir «Jarvis»), «Jarvis» al inicio o al final, 1,5 s de silencio.
 - **Gestor de proyectos** (se enseña pegando rutas por chat → «sí»): «voy a trabajar en X» abre enlaces, pestañas de Warp (comandos de lista cerrada), archivos y el servidor local.
 - **Jarvis jefe de Claude Code** («dile a Claude que…»): corre en segundo plano y cuenta el resultado; sesión retomable 3 h. **Contención interina (WP0.1b):** sin `Bash` libre, «sí, autorizo» no habilita nada, y se rechaza el encargo si el proyecto tiene cambios sin guardar (`git status --porcelain`).
+- **Correr el proyecto** («corre / despliega / levanta el proyecto», «arranca el back», «despliega Fingest»): abre Warp con una pestaña por carpeta y escribe el comando que cada una necesita hoy (lee su `package.json` y su gestor: `npm run dev`, `pnpm dev`, `yarn dev`, `bun dev` o `npm start`); abre la página local cuando el servidor responde. **No** usa Claude, ni abre enlaces ni archivos; «corre las pruebas» no cuenta. Sin nombre usa el último proyecto. «Despliegue» es siempre local: nunca publica. No levanta Docker ni compose (fuera de la lista cerrada).
 - **Arranque automático**: `~/Library/LaunchAgents/local.jarvis.app.plist` (se activa con `./install.sh --login-item`; `./uninstall.sh` lo quita). `install.sh` sin esa opción dice «no activado» aunque el archivo exista: es solo el aviso.
 
 ## Cómo se prueba
 | Qué | Comando |
 |---|---|
-| Pruebas unitarias (193) | `./tools/test.sh` |
+| Pruebas unitarias (199) | `./tools/test.sh` |
 | Compilar / instalar | `./build.sh` · `./install.sh` (cierra Jarvis; reabrir con `open ~/Applications/Jarvis.app`) |
 | Conversación completa (internet y modelo reales) | `JARVIS_SELFTEST=conversacion JARVIS_SIN_ABRIR=1 .build/debug/Jarvis` |
 | Proyectos y Claude (simulado) | `JARVIS_SELFTEST=proyectos JARVIS_SIN_ABRIR=1 JARVIS_PROYECTOS_DIR=<carpeta vacía> .build/debug/Jarvis` (con `JARVIS_CLAUDE_REAL=1` corre Claude de verdad) |
@@ -30,7 +31,7 @@
 | Escritura en Recordatorios / comprensión / voz / frases / pantallas | `JARVIS_SELFTEST=1` · `chat` · `voz` · `frases` · `ui` |
 `JARVIS_FAKE_NOW="17:45"` simula la hora. Las pruebas de escritura usan la lista `Jarvis-pruebas` (debe existir).
 
-**Estado de las pruebas (16-nov-2026):** 194 unitarias, `proyectos` y `conversacion` en verde. (Antes `conversacion` fallaba 1 comprobación: la prueba suponía que había tareas, pero tus 6 pendientes son suscripciones, que no cuentan como tareas; ahora acepta «No tiene tareas pendientes» cuando no hay.)
+**Estado de las pruebas (16-nov-2026):** 199 unitarias, `proyectos` y `conversacion` en verde. (Antes `conversacion` fallaba 1 comprobación: la prueba suponía que había tareas, pero tus 6 pendientes son suscripciones, que no cuentan como tareas; ahora acepta «No tiene tareas pendientes» cuando no hay.)
 
 ## Sin verificar en vivo (lo hace Diego en WP0.7)
 Arranque tras reiniciar el Mac · voz completa por micrófono (y leer el resultado de Claude) · permisos (dictado, Automatización de Spotify, que no se repitan tras reinstalar) · apertura automática de clase (Electiva II, lunes 12:30) · Claude Code con un servidor persistente (queda para WP1.5b por la contención).

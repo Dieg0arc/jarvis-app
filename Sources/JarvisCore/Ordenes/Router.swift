@@ -37,6 +37,8 @@ public enum Router {
         case openProject(Proyecto)
         /// «Voy a trabajar en X» pero no conoce X: ofrece aprenderlo.
         case askProject(String)
+        /// «Corre / despliega el proyecto»: abre Warp y escribe el comando que cada carpeta necesita (el proyecto nombrado o el último).
+        case runProject(Proyecto?)
         /// Varias rutas pegadas en una sola línea (se perdieron los saltos de línea): pide mandarlas una por línea.
         case gluedPaths
         /// «Dile a Claude que…»: Claude Code hace el encargo en el proyecto (el nombrado, o el último) y Jarvis cuenta el resultado.
@@ -157,6 +159,12 @@ public enum Router {
         if !isQuestion || isPolite {
             if has(t, orderPhrases) { return .taskOrder }
             if hasRecentContext, !Intent.isQuestion(text), has(t, followUpWords) { return .taskOrder }
+        }
+
+        // 4a) «Corre el proyecto», «despliega Fingest», «levanta el servidor»: Warp + el comando de cada carpeta. Sin Claude.
+        if !isQuestion || isPolite {
+            let named = projects.find(in: text)
+            if ProjectTalk.wantsToRun(text, projectNamed: named != nil) { return .runProject(named) }
         }
 
         // 4b) «Voy a trabajar en Fingest»: abre los enlaces del proyecto que le enseñaste. Va DESPUÉS de crear tareas:

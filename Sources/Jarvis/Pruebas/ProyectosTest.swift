@@ -118,6 +118,26 @@ enum ProyectosTest {
         r = await decir("voy a trabajar en Quimera")
         check(r.texto.contains("No conozco «Quimera»") && r.abierto.isEmpty, "ofrece aprenderlo: «\(r.texto.prefix(60))…»")
 
+        print("\n== «Corre / despliega el proyecto»: Warp y el comando que cada carpeta necesita (sin Claude) ==")
+        for frase in ["corre el proyecto", "despliega Fingest", "levanta el servidor"] {
+            r = await decir(frase)
+            print("   «\(frase)» → \(r.texto)")
+            let esperado: Set<String> = ["terminal:front servidor", "terminal:back servidor", "local:http://localhost:5173/"]
+            check(Set(r.abierto) == esperado, "«\(frase)» abre Warp con los 2 servidores y la página local, y NADA más: \(r.abierto)")
+            check(r.texto.contains("front servidor con npm run dev") && r.texto.contains("back servidor con npm run dev"), "cuenta qué comando puso en cada una")
+            check(!r.abierto.contains { $0.hasPrefix("claude:") || $0.hasPrefix("archivo:") }, "no le encarga nada a Claude ni abre el PDF")
+        }
+        // El comando se detecta hoy, mirando cada carpeta: el front usa pnpm y el back solo tiene «start».
+        try? Data("".utf8).write(to: front.appendingPathComponent("pnpm-lock.yaml"))
+        try? Data(#"{"scripts":{"start":"node index.js"}}"#.utf8).write(to: back.appendingPathComponent("package.json"))
+        r = await decir("corre fingest")
+        print("   (front con pnpm, back con start) → \(r.texto)")
+        check(r.texto.contains("front servidor con pnpm dev") && r.texto.contains("back servidor con npm start"), "detecta pnpm dev y npm start según la carpeta")
+        try? Data(#"{"scripts":{"dev":"vite"}}"#.utf8).write(to: back.appendingPathComponent("package.json"))
+        try? fm.removeItem(at: front.appendingPathComponent("pnpm-lock.yaml"))
+        r = await decir("corre las pruebas del proyecto")
+        check(r.abierto.isEmpty, "«corre las pruebas…» NO levanta servidores")
+
         if env["JARVIS_CLAUDE_REAL"] == nil {
             print("\n== Jarvis le encarga cosas a Claude Code (simulado: no corre Claude de verdad) ==")
             r = await decir("dile a claude que haga un testeo del modulo cdt por que parece que no esta calculando bien")

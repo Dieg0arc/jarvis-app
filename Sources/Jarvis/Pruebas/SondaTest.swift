@@ -194,6 +194,7 @@ enum SondaTest {
             case .teachProject(let d): print("   → ENSEÑAR proyecto «\(d.name)» con \(d.urls.count) enlace(s): pregunta «¿lo guardo?» (no guarda hasta el sí)")
             case .openProject(let p): print("   → ABRE el proyecto «\(p.nombre)»: \(p.enlaces.count) enlace(s)")
             case .askProject(let n): print("   → no conoce «\(n)»: ofrece aprenderlo")
+            case .runProject(let p): print("   → CORRE el proyecto «\(p?.nombre ?? "el último")»: Warp + el comando de cada carpeta")
             case .tellClaude(let p, let i): print("   → CLAUDE CODE hace el encargo en «\(p?.nombre ?? "el último proyecto")»: «\(i.prefix(120))»")
             case .claudeStatus: print("   → pregunta cómo va Claude")
             case .claudeStop: print("   → cancela a Claude")

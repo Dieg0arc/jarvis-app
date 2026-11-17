@@ -37,6 +37,41 @@ enum ProjectLauncher {
         return scripts["dev"] != nil
     }
 
+    // MARK: Qué comando levanta cada carpeta («corre el proyecto»)
+
+    /// El comando que necesita una carpeta AHORA: se lee su `package.json` (solo los nombres de los scripts) y sus archivos «lock».
+    /// nil si no es un proyecto de Node con script «dev» o «start». Solo devuelve comandos de la lista cerrada.
+    static func serverCommand(in folder: String) -> String? {
+        guard case .folder = inspect(folder) else { return nil }
+        let url = URL(fileURLWithPath: folder)
+        guard let data = try? Data(contentsOf: url.appendingPathComponent("package.json")),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let scripts = obj["scripts"] as? [String: Any] else { return nil }
+        let locks = Set(["pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"].filter {
+            FileManager.default.fileExists(atPath: url.appendingPathComponent($0).path)
+        })
+        return ProjectTalk.serverCommand(scripts: Set(scripts.keys), lockfiles: locks)
+    }
+
+    /// Una terminal por carpeta que levanta un servidor, con el comando detectado hoy (o el que ya tenía guardado, si no se detecta).
+    /// La terminal que solo tiene «claude» no cuenta como servidor.
+    static func serverTerminals(of project: Proyecto) -> [Terminal] {
+        var folders: [String] = []
+        for t in project.terminales where !folders.contains(t.carpeta) { folders.append(t.carpeta) }
+        var out: [Terminal] = []
+        for folder in folders {
+            guard case .folder = inspect(folder) else { continue }
+            let group = project.terminales.filter { $0.carpeta == folder }
+            let saved = group.flatMap(\.comandos).first { $0 != "claude" && ProjectBook.allowedCommands.contains($0) }
+            guard let command = serverCommand(in: folder) ?? saved else { continue }
+            let named = group.first { $0.comandos.contains { $0 != "claude" } }?.nombre
+            let name = named ?? (group[0].nombre + " servidor")
+            let terminal = Terminal(nombre: name, carpeta: folder, comandos: [command])
+            if ProjectBook.isValidTerminal(terminal) { out.append(terminal) }
+        }
+        return out
+    }
+
     // MARK: Terminales (Warp)
 
     /// «Fingest» + «front servidor» → «jarvis_fingest_front_servidor» (solo letras, números y guion bajo).

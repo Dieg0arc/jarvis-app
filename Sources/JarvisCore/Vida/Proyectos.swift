@@ -482,6 +482,59 @@ public enum ProjectTalk {
 
     /// «Voy a trabajar en Zaza» (un nombre que no conozco): Jarvis puede ofrecerte enseñárselo.
     /// No salta con «voy a trabajar en mi tarea de inglés» ni «en el gym».
+    // MARK: «Corre / despliega el proyecto»: levantar los servidores en Warp (sin Claude)
+
+    private static let runStrong = [" corre ", " correr ", " corra ", " despliega ", " desplegar ", " levanta ", " levantar ",
+                                    " prende ", " prender ", " enciende ", " encender ", " deploy ", " run ",
+                                    " despliegue ", " despliegues ", " corras ", " levantes ", " levante ", " prendas ", " enciendas "]
+    private static let runWeak = [" ejecuta ", " ejecutar ", " inicia ", " iniciar ", " arranca ", " arrancar ", " lanza ", " lanzar ",
+                                  " pon ", " poner ", " activa ", " activar ", " ejecutes ", " inicies ", " arranques ", " lances "]
+    private static let runTargets = [" proyecto ", " servidor ", " servidores ", " server ", " front ", " frontend ", " back ", " backend ",
+                                     " api ", " app ", " aplicacion ", " pagina ", " sitio ", " localhost ", " dev "]
+    /// «Corre las pruebas» no es levantar el proyecto: eso es de Claude o de otra orden.
+    private static let runExcluded = [" prueba ", " pruebas ", " test ", " tests ", " testeo ", " testing ", " lint ", " build ", " compilar ",
+                                       " compila ", " migracion ", " migraciones ", " script ", " scripts ", " consulta ", " universidad "]
+
+    /// «Corre el proyecto», «despliega Fingest», «levanta el servidor», «arranca el back»: levantar lo que el proyecto necesita en Warp.
+    /// `projectNamed`: la frase nombra un proyecto que Jarvis conoce. «Despliegue» aquí es siempre LOCAL: Jarvis nunca publica en internet.
+    public static func wantsToRun(_ text: String, projectNamed: Bool) -> Bool {
+        let t = " " + ProjectBook.words(text).joined(separator: " ") + " "
+        if runExcluded.contains(where: { t.contains($0) }) { return false }
+        let hasTarget = runTargets.contains(where: { t.contains($0) })
+        if runStrong.contains(where: { t.contains($0) }) { return hasTarget || projectNamed }
+        if runWeak.contains(where: { t.contains($0) }) { return hasTarget && !t.contains(" proyecto ") }   // «ejecuta el proyecto» sigue abriéndolo todo
+        return false
+    }
+
+    /// El comando que levanta una carpeta, según los scripts de su `package.json` y su gestor (por los archivos «lock»).
+    /// Solo devuelve comandos de la lista cerrada `allowedCommands`. nil si no tiene script «dev» ni «start».
+    public static func serverCommand(scripts: Set<String>, lockfiles: Set<String>) -> String? {
+        if scripts.contains("dev") {
+            if lockfiles.contains("pnpm-lock.yaml") { return "pnpm dev" }
+            if lockfiles.contains("yarn.lock") { return "yarn dev" }
+            if lockfiles.contains("bun.lockb") || lockfiles.contains("bun.lock") { return "bun dev" }
+            return "npm run dev"
+        }
+        return scripts.contains("start") ? "npm start" : nil
+    }
+
+    /// Lo que Jarvis dice después de levantar los servidores. `started`: (nombre de la terminal, comando).
+    public static func running(_ p: Proyecto, started: [(name: String, command: String)], waitingLocal: String?) -> String {
+        guard !started.isEmpty else {
+            return "No encontré cómo correr «\(p.nombre)», señor: ninguna de sus carpetas tiene un script «dev» ni «start». Dígame qué comando usa y se lo enseño."
+        }
+        let parts = started.map { "\($0.name) con \($0.command)" }
+        let list = parts.count > 1 ? parts.dropLast().joined(separator: ", ") + " y " + parts.last! : parts[0]
+        let wait = waitingLocal.map { " En cuanto responda, abro \(display($0))." } ?? ""
+        return "Enseguida, señor. Levanto «\(p.nombre)» en Warp: \(list).\(wait)"
+    }
+
+    public static func noProjectToRun(known: [String]) -> String {
+        known.isEmpty
+            ? "No tengo ningún proyecto guardado para correr, señor. Enséñeme uno: «tengo un proyecto que se llama X, mi front: /Users/…»."
+            : "¿Cuál proyecto, señor? Conozco: \(known.joined(separator: ", ")). Dígame, por ejemplo: «corre \(known[0])»."
+    }
+
     public static func unknownWorkName(_ text: String) -> String? {
         let tokens = text.split(whereSeparator: { $0.isWhitespace }).map(String.init)
         let folded = tokens.map { ProjectBook.key($0) }
