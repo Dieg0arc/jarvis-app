@@ -159,7 +159,8 @@ struct NombreDelProyectoTests {
     @Test("«voy a empezar con Fingest» abre todo lo suyo, con y sin «el proyecto»")
     func empezarCon() {
         let book = ProjectBook(proyectos: [Proyecto(nombre: "Fingest", terminales: [Terminal(nombre: "front", carpeta: front, comandos: ["claude"])])])
-        for q in ["voy a empezar con Fingest", "Jarvis voy a empezar con fingest", "empecemos con fingest", "vamos a empezar fingest"] {
+        for q in ["voy a empezar con Fingest", "Jarvis voy a empezar con fingest", "empecemos con fingest", "vamos a empezar fingest",
+                  "jarvis empezemos con fingest", "empesemos con fingest", "empezamos con Fingest", "Jarvis comenzemos con fingest"] {
             guard case .openProject(let p) = Router.decide(q, projects: book, inspect: carpeta) else {
                 Issue.record("«\(q)» debía abrir Fingest, salió \(Router.decide(q, projects: book, inspect: carpeta))"); continue
             }

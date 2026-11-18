@@ -195,6 +195,9 @@ public enum ActionTalk {
             (#"(?i)\b(?:cloud|claudio|claud|clod)\s+(?:cloud|claudio|claude)\b"#, "Claude"),
             (#"(?i)\b(a|con|de|ese|el|este|al)\s+(?:cloud|claudio|claud|clod)\b"#, "$1 Claude"),
             (#"(?i)\b(?:get|yit|guit|jit|girl)\s+(status|commit|push|fetch|clone|diff|log|stash|checkout|branch|merge)\b"#, "git $1"),
+            // Faltas al escribir «empecemos» / «comencemos» («empezemos», «empesemos», «empezamos»): es la misma orden.
+            (#"(?i)\bem(?:pez|pes|pec)(?:emos|amos)\b"#, "empecemos"),
+            (#"(?i)\bcom(?:enz|ens|enc)(?:emos|amos)\b"#, "comencemos"),
         ]
         for (p, r) in rules { s = s.replacingOccurrences(of: p, with: r, options: .regularExpression) }
         return s
