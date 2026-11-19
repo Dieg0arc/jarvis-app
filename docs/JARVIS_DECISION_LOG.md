@@ -216,6 +216,7 @@ Estas ideas ya estaban anotadas en `ESTADO.md` o surgieron en la auditoría. Est
 | Dictado con vocabulario propio | Auditoría | Fase 0 |
 | Control de música (pausa, siguiente, volumen) | Auditoría (`cantDo`) | Fase 5 |
 | Correr / desplegar el proyecto por chat o voz (Warp + el comando de cada carpeta, sin Claude) | Diego, 16-nov-2026 | **Hecha de inmediato** por orden expresa: «dile a Claude» no era lo que esperaba y le impedía usar Jarvis (excepción §3.1.2). Solo local (nunca publica) y solo comandos de la lista cerrada |
+| Inicio tipo dashboard sobrio (variante «Oscuro · neurona híbrida»), neurona 3D y módulo **Gastos**: gastos anotados hablando o escribiendo («gasté 38 mil en almuerzo»), con tarjeta de confirmación; gráficas y análisis de gastos, tareas y agenda | Diego, 19-nov-2026 | **Hecha de inmediato** por orden expresa de Diego (excepción §3.1.2, mismo caso que «correr el proyecto»). Nivel 1: solo escribe `gastos.json` (local, fuera de git, permiso 600) y SOLO con el clic de Diego en la tarjeta; sin red ni dependencias nuevas (gráficas con Swift Charts del propio sistema). Se sabrá que funcionó si «gasté 38 mil en almuerzo» + Confirmar suma 38.000 a Comida y las gráficas lo reflejan |
 
 ## 6. Historial de versiones del plan
 
