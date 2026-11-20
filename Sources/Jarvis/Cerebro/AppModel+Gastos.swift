@@ -8,6 +8,26 @@ extension AppModel {
     ///  · «¿cuánto he gastado este mes?» → lo contesta el código con lo anotado, sin modelo.
     /// Una pregunta nunca anota nada.
     func handleExpenses(_ q: String, say: (String) -> Void) -> Bool {
+        // «Mi tarjeta corta el 28, avísame dos días antes» / «hazme un recordatorio de la tarjeta como el de iCloud»: lo guarda Jarvis
+        // al decirlo (es una orden tuya) y se repite todos los meses. Va ANTES de las respuestas: «mi fecha de corte es el 28» no es una pregunta.
+        if awaitingCutDay {
+            awaitingCutDay = false
+            if let day = CardTalk.plainDay(q) { say(applyCut(day: day, daysBefore: nil)); return true }
+        }
+        if let order = CardTalk.parse(q) {
+            switch order {
+            case .setCut(let day, let before):
+                say(applyCut(day: day, daysBefore: before))
+            case .enableReminder(let before):
+                if let day = dinero.book.corteDia {
+                    say(applyCut(day: day, daysBefore: before))
+                } else {
+                    awaitingCutDay = true
+                    say("Con gusto, señor. ¿Qué día del mes corta su tarjeta de crédito?")
+                }
+            }
+            return true
+        }
         // «¿Cuánto tengo en general?», «¿cuánto debo?», «¿cuánto tengo en metas?»: lo contesta el código con lo que anotaste.
         if let answer = DineroAnswers.answer(q, book: dinero.book, now: Clock.now) {
             say(answer)
@@ -26,6 +46,22 @@ extension AppModel {
             return true
         }
         return false
+    }
+
+    /// Guarda el día de corte (cada mes) y cuántos días antes avisar, y lo cuenta: cuándo es el próximo corte y cuándo te va a avisar.
+    func applyCut(day: Int, daysBefore: Int?) -> String {
+        let before = min(max(daysBefore ?? dinero.book.corte?.avisoDias ?? 2, 0), 15)
+        let r = dinero.setCorte(dia: day, avisoDias: before)
+        guard r.ok else { return r.text }
+        let cal = Calendar.current
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "es_ES")
+        f.dateFormat = "d 'de' MMMM"
+        guard let next = dinero.book.nextCut(from: Clock.now) else { return "Listo, señor. Su tarjeta corta el \(day) de cada mes." }
+        let warn = cal.date(byAdding: .day, value: -before, to: next) ?? next
+        let when = before == 0 ? "ese mismo día" : before == 1 ? "un día antes" : "\(before) días antes"
+        Task { @MainActor in postCardCutNotice() }      // si ya estamos dentro de la ventana, el aviso sale justo después del «Listo»
+        return "Listo, señor. Su tarjeta corta el \(day) de cada mes y le aviso \(when) para que pague. El próximo corte es el \(f.string(from: next)); le aviso el \(f.string(from: warn)). Se repite todos los meses."
     }
 
     /// Al pulsar Confirmar en una tarjeta de gasto o de presupuesto.

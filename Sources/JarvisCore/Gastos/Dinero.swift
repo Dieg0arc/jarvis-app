@@ -5,16 +5,29 @@ import Foundation
 // Se guarda en `dinero.json` (privado, fuera de git) SOLO cuando confirmas una tarjeta de Jarvis con lo que leyó de tus capturas.
 // Las cajitas son ahorro: NO cuentan como gasto. Pagar la tarjeta tampoco: las compras ya contaron cuando las hiciste.
 
+/// «Mi tarjeta corta el 28 de cada mes; avísame 2 días antes». Se repite todos los meses.
+public struct CorteRecordatorio: Codable, Equatable, Hashable, Sendable {
+    public var dia: Int
+    public var avisoDias: Int
+    public init(dia: Int, avisoDias: Int = 2) { self.dia = dia; self.avisoDias = avisoDias }
+}
+
 public struct DineroBook: Codable, Equatable {
     public var tarjeta: CardSummary?
     public var cajitas: [Cajita]
     public var actualizado: Date?
+    public var corte: CorteRecordatorio?
 
-    public init(tarjeta: CardSummary? = nil, cajitas: [Cajita] = [], actualizado: Date? = nil) {
-        self.tarjeta = tarjeta; self.cajitas = cajitas; self.actualizado = actualizado
+    public init(tarjeta: CardSummary? = nil, cajitas: [Cajita] = [], actualizado: Date? = nil, corte: CorteRecordatorio? = nil) {
+        self.tarjeta = tarjeta; self.cajitas = cajitas; self.actualizado = actualizado; self.corte = corte
     }
 
-    public var isEmpty: Bool { tarjeta == nil && cajitas.isEmpty }
+    public var isEmpty: Bool { tarjeta == nil && cajitas.isEmpty && corte == nil }
+
+    /// El día del mes en que corta la tarjeta: el que dijiste hablando, o el de la captura.
+    public var corteDia: Int? { corte?.dia ?? tarjeta?.corteDia }
+    /// Cuántos días antes del corte te avisa (2 si no dijiste otra cosa).
+    public var avisoDias: Int { corte?.avisoDias ?? 2 }
     public var ahorrado: Double { cajitas.reduce(0) { $0 + $1.saldo } }
 
     public static func decode(_ data: Data) -> DineroBook? {
@@ -30,18 +43,87 @@ public struct DineroBook: Codable, Equatable {
         return try? e.encode(self)
     }
 
-    /// Cuándo es el próximo corte (a partir de hoy). nil si no se conoce el día.
+    /// Cuándo es el próximo corte (a partir de hoy). Se repite TODOS los meses el mismo día (en un mes más corto, el último día).
+    /// nil si no se conoce el día.
     public func nextCut(from now: Date, calendar cal: Calendar = .current) -> Date? {
-        guard let day = tarjeta?.corteDia else { return nil }
+        guard let day = corteDia, (1...31).contains(day) else { return nil }
         let today = cal.startOfDay(for: now)
-        var comps = cal.dateComponents([.year, .month], from: today)
-        if let m = tarjeta?.corteMes { comps.month = m }
-        comps.day = day
-        if var d = cal.date(from: comps) {
-            if d < today { d = cal.date(byAdding: .month, value: 1, to: d) ?? d }
-            if d < today, let y = cal.date(byAdding: .year, value: 1, to: d) { d = y }
-            return d
+        func cut(inMonths offset: Int) -> Date? {
+            guard let base = cal.date(byAdding: .month, value: offset, to: today) else { return nil }
+            let last = (cal.range(of: .day, in: .month, for: base)?.upperBound ?? 29) - 1
+            var c = cal.dateComponents([.year, .month], from: base)
+            c.day = min(day, last)
+            return cal.date(from: c)
         }
+        if let d = cut(inMonths: 0), d >= today { return d }
+        return cut(inMonths: 1)
+    }
+
+    /// El aviso de hoy: «Su tarjeta corta en 2 días (el 28 de noviembre). Debe $473.670; no olvide pagarla». nil si todavía no toca avisar
+    /// (solo desde `avisoDias` días antes y hasta el día del corte).
+    public func cutNotice(now: Date, calendar cal: Calendar = .current) -> String? {
+        guard let next = nextCut(from: now, calendar: cal) else { return nil }
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: next).day ?? 99
+        guard (0...avisoDias).contains(days) else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "es_ES")
+        f.dateFormat = "d 'de' MMMM"
+        let when = days == 0 ? "hoy" : days == 1 ? "mañana" : "en \(days) días"
+        var s = "Señor, su tarjeta de crédito corta \(when) (\(f.string(from: next)))."
+        if let deuda = tarjeta?.deuda, deuda > 0 { s += " Debe \(Pesos.format(Int(deuda.rounded())))." }
+        return s + " No olvide pagarla."
+    }
+}
+
+// MARK: - Órdenes habladas sobre la tarjeta
+
+public enum CardOrder: Equatable, Sendable {
+    /// «Mi fecha de corte es el 28; avísame dos días antes»: guarda el día (cada mes) y cuántos días antes avisar.
+    case setCut(day: Int, daysBefore: Int?)
+    /// «Quiero un recordatorio de la tarjeta, como el de iCloud»: activa el aviso con el día que ya se sabe.
+    case enableReminder(daysBefore: Int?)
+}
+
+public enum CardTalk {
+    private static func fold(_ s: String) -> String { MorningRoutine.words(s).joined(separator: " ") }
+
+    private static let numbers = ["un": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7]
+
+    /// «dos días antes», «3 dias antes».
+    static func daysBefore(_ t: String) -> Int? {
+        guard let re = try? NSRegularExpression(pattern: #"\b(un|una|dos|tres|cuatro|cinco|seis|siete|\d)\s+dias?\s+antes\b"#),
+              let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)), let r = Range(m.range(at: 1), in: t) else { return nil }
+        let w = String(t[r])
+        return numbers[w] ?? Int(w)
+    }
+
+    /// El día del mes que dijiste: «el 28», «el día 28», «28 de noviembre».
+    static func day(_ t: String) -> Int? {
+        for p in [#"\b(?:el|dia)\s+(\d{1,2})\b(?!\s+(?:dias?|veces))"#, #"\b(\d{1,2})\s+de\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\b"#] {
+            if let re = try? NSRegularExpression(pattern: p), let m = re.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
+               let r = Range(m.range(at: 1), in: t), let d = Int(t[r]), (1...31).contains(d) { return d }
+        }
+        return nil
+    }
+
+    /// Solo el día, como respuesta a «¿qué día corta su tarjeta?»: «el 28», «28», «el día 28».
+    public static func plainDay(_ text: String) -> Int? {
+        let t = fold(text)
+        if let d = Int(t), (1...31).contains(d) { return d }
+        return t.split(separator: " ").count <= 4 ? day(t) : nil
+    }
+
+    /// nil si la frase no habla de la fecha de corte ni de un recordatorio de la tarjeta (o es una pregunta: esas las contesta DineroAnswers).
+    public static func parse(_ text: String) -> CardOrder? {
+        let words = MorningRoutine.words(text)
+        let t = words.joined(separator: " ")
+        if text.contains("?") || ["cuando", "cuanto", "cual", "como", "donde", "quien"].contains(words.first ?? "") { return nil }
+        let card = words.contains("tarjeta") || words.contains("credito")
+        guard card else { return nil }
+        let cutWord = words.contains { ["corte", "corta", "cortan", "cierre", "cierra"].contains($0) }
+        if cutWord, let d = day(t) { return .setCut(day: d, daysBefore: daysBefore(t)) }
+        let reminderWord = words.contains { $0.hasPrefix("recordatorio") || $0.hasPrefix("avis") || $0.hasPrefix("recuerd") || $0.hasPrefix("recordar") }
+        if reminderWord, day(t) == nil { return .enableReminder(daysBefore: daysBefore(t)) }
         return nil
     }
 }

@@ -19,7 +19,19 @@ extension AppModel {
     /// Cada vez que abres Jarvis: tus cobros de hoy y de dentro de 2 días, y tus clases y gimnasio de hoy.
     /// Todo va POR CHAT (nunca en voz). El chat empieza vacío cada vez que abres la app, así que se escribe en cada apertura.
     func lifeOnOpen() {
-        guard !quietRun, let book = liveLife, let note = book.opening(now: Clock.now) else { return }
+        guard !quietRun else { return }
+        if let book = liveLife, let note = book.opening(now: Clock.now) { chat.append(ChatMessage(role: .assistant, text: note)) }
+        postCardCutNotice(force: true)
+    }
+
+    /// El corte de tu tarjeta: desde 2 días antes (o los que dijiste) y hasta el día del corte, Jarvis te recuerda que tienes que pagar.
+    /// Va por chat, una vez al día (y siempre al abrir la app). Se repite todos los meses.
+    func postCardCutNotice(force: Bool = false) {
+        guard !quietRun, let note = dinero.book.cutNotice(now: Clock.now) else { return }
+        let key = "lastCardCutNotice"
+        let today = dayKey(Clock.now)
+        if !force, UserDefaults.standard.string(forKey: key) == today { return }
+        UserDefaults.standard.set(today, forKey: key)
         chat.append(ChatMessage(role: .assistant, text: note))
     }
 
@@ -30,6 +42,7 @@ extension AppModel {
         while !Task.isCancelled {
             await calendar.load()          // cada minuto, para ver enseguida una clase que acabas de crear o mover
             checkClass()
+            postCardCutNotice()            // el corte de la tarjeta: una vez al día, desde 2 días antes
             try? await Task.sleep(nanoseconds: 60_000_000_000)
         }
     }

@@ -20,6 +20,8 @@ final class AppModel: ObservableObject {
     let gastos = GastoStore()
     /// Tu plata ahora mismo (dinero.json): tarjeta y cajitas; solo se escribe al confirmar una tarjeta.
     let dinero = DineroStore()
+    /// Jarvis acaba de preguntar «¿qué día corta su tarjeta?»: tu próxima frase («el 28») es la respuesta.
+    var awaitingCutDay = false
 
     @Published var chat: [ChatMessage] = []
     @Published var input = ""

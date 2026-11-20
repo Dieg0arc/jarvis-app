@@ -230,6 +230,70 @@ struct DineroTests {
     }
 }
 
+@Suite("Hablarle de la tarjeta: «corta el 28, avísame dos días antes»")
+struct TarjetaHabladaTests {
+    @Test("tus frases reales de la captura")
+    func fraseReal() {
+        let uno = "Que mi fecha de corte de la tarjeta de crédito es el 28 de noviembre entonces necesito que lo tengas en tu registro para poder avisarme dos días antes de esa fecha que tengo que pagar mi tarjeta de crédito"
+        #expect(CardTalk.parse(uno) == .setCut(day: 28, daysBefore: 2))
+        let dos = "Por eso ya vine necesito que sea como un recordatorio así como los que ya tenemos estipulados como el de iCloud y eso necesito que lo establezcas también para esa tarjeta de crédito"
+        #expect(CardTalk.parse(dos) == .enableReminder(daysBefore: nil))
+    }
+
+    @Test("otras formas de decirlo")
+    func formas() {
+        #expect(CardTalk.parse("mi tarjeta corta el 15, avísame tres días antes") == .setCut(day: 15, daysBefore: 3))
+        #expect(CardTalk.parse("la fecha de corte de mi tarjeta es el día 5") == .setCut(day: 5, daysBefore: nil))
+        #expect(CardTalk.parse("hazme un recordatorio de la tarjeta de crédito, avísame 1 día antes") == .enableReminder(daysBefore: 1))
+    }
+
+    @Test("las preguntas y lo que no es de la tarjeta no se toman como órdenes")
+    func noOrden() {
+        for q in ["¿cuándo corta mi tarjeta?", "cuándo corta la tarjeta", "cuánto debo en la tarjeta", "tengo que pagar el recibo el 28", "avísame mañana de la reunión",
+                  "gasté 38 mil con la tarjeta", "mi tarjeta es azul"] {
+            #expect(CardTalk.parse(q) == nil, "«\(q)»")
+        }
+    }
+
+    @Test("el día suelto como respuesta a «¿qué día corta?»")
+    func diaSuelto() {
+        #expect(CardTalk.plainDay("el 28") == 28 && CardTalk.plainDay("28") == 28 && CardTalk.plainDay("el día 5") == 5)
+        #expect(CardTalk.plainDay("hola jarvis") == nil && CardTalk.plainDay("mañana voy a ir al gym el 28 de noviembre con mis amigos") == nil)
+    }
+
+    @Test("se repite TODOS los meses (diciembre, enero y un mes corto)")
+    func cadaMes() {
+        let libro = DineroBook(corte: CorteRecordatorio(dia: 28))
+        #expect(libro.nextCut(from: hoy) == dia(28))
+        #expect(libro.nextCut(from: dia(29)) == dia(28, 12))
+        #expect(libro.nextCut(from: dia(5, 1, 2027)) == dia(28, 1, 2027))      // no se queda pegado a noviembre
+        #expect(DineroBook(corte: CorteRecordatorio(dia: 31)).nextCut(from: dia(10, 2, 2027)) == dia(28, 2, 2027))   // febrero: el último día
+        #expect(DineroBook().nextCut(from: hoy) == nil)
+    }
+
+    @Test("avisa desde 2 días antes y hasta el día del corte; ni antes ni después")
+    func ventana() {
+        let libro = DineroBook(tarjeta: CardSummary(deuda: 473_670, corteDia: 28, corteMes: 11), corte: CorteRecordatorio(dia: 28, avisoDias: 2))
+        #expect(libro.cutNotice(now: dia(25)) == nil)
+        #expect(libro.cutNotice(now: dia(26))?.contains("en 2 días") == true && libro.cutNotice(now: dia(26))?.contains("$473.670") == true)
+        #expect(libro.cutNotice(now: dia(27))?.contains("mañana") == true)
+        #expect(libro.cutNotice(now: dia(28))?.contains("hoy") == true && libro.cutNotice(now: dia(28))?.contains("No olvide pagarla") == true)
+        #expect(libro.cutNotice(now: dia(29)) == nil)
+        var tres = libro; tres.corte = CorteRecordatorio(dia: 28, avisoDias: 3)
+        #expect(tres.cutNotice(now: dia(25))?.contains("en 3 días") == true)
+    }
+
+    @Test("sin capturas de la tarjeta también funciona, y un archivo viejo sin «corte» se lee igual")
+    func soloElCorte() {
+        let libro = DineroBook(corte: CorteRecordatorio(dia: 28))
+        #expect(libro.cutNotice(now: dia(26))?.contains("corta en 2 días") == true && libro.cutNotice(now: dia(26))?.contains("Debe") == false)
+        #expect(DineroAnswers.answer("cuándo corta la tarjeta", book: libro, now: hoy)?.contains("28 de noviembre") == true)
+        #expect(libro.encoded().flatMap { DineroBook.decode($0) } == libro)
+        let viejo = #"{"cajitas":[],"actualizado":"2026-11-20T12:00:00Z"}"#.data(using: .utf8)!
+        #expect(DineroBook.decode(viejo)?.corte == nil)
+    }
+}
+
 @Suite("La tarjeta de confirmación de compras")
 struct TarjetaComprasTests {
     @Test("dice cuántas, el total y los avisos")

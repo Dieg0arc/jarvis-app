@@ -35,6 +35,16 @@ final class DineroStore: ObservableObject {
         return (true, "Anotado: \(Pesos.format(Int(next.ahorrado.rounded()))) ahorrados en \(cajitas.count) cajitas")
     }
 
+    /// «Mi tarjeta corta el 28 de cada mes; avísame 2 días antes»: se guarda al decirlo (es una orden tuya, no una captura).
+    func setCorte(dia: Int, avisoDias: Int, now: Date = Date()) -> (ok: Bool, text: String) {
+        var next = book
+        next.corte = CorteRecordatorio(dia: dia, avisoDias: avisoDias)
+        next.actualizado = next.actualizado ?? now
+        guard save(next) else { return (false, "No pude guardar el recordatorio. Revise que exista la carpeta openjarvis-local.") }
+        book = next
+        return (true, "Corte el \(dia) de cada mes, aviso \(avisoDias) días antes")
+    }
+
     func setTarjeta(_ card: CardSummary, now: Date = Date()) -> (ok: Bool, text: String) {
         var next = book
         next.tarjeta = card

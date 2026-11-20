@@ -16,6 +16,43 @@ enum CapturasTest {
         try? FileManager.default.removeItem(atPath: d)
         let check = SondaTest.check
         let m = AppModel()
+        // JARVIS_CORTE=1: las frases de Diego sobre el corte de la tarjeta, escritas en el chat: se guarda SOLO (es una orden suya).
+        if env["JARVIS_CORTE"] != nil {
+            print("== «Mi fecha de corte es el 28… avísame dos días antes» → Jarvis lo guarda solo ==")
+            func decir(_ frase: String) -> String {
+                let n = m.chat.count
+                m.input = frase
+                m.sendMessage(byVoice: false)
+                return m.chat.dropFirst(n + 1).last?.text ?? ""
+            }
+            var r = decir("Que mi fecha de corte de la tarjeta de crédito es el 28 de noviembre entonces necesito que lo tengas en tu registro para poder avisarme dos días antes de esa fecha que tengo que pagar mi tarjeta de crédito")
+            print("   Jarvis: \(r)")
+            check(r.hasPrefix("Listo, señor") && r.contains("28 de cada mes") && r.contains("2 días antes") && r.contains("Se repite todos los meses"), "lo entendió y lo cuenta")
+            check(m.dinero.book.corte == CorteRecordatorio(dia: 28, avisoDias: 2), "quedó guardado: \(String(describing: m.dinero.book.corte))")
+            check(FileManager.default.fileExists(atPath: d), "dinero.json existe (sin tarjeta ni clic: lo ordenó él)")
+            r = decir("Por eso ya vine necesito que sea como un recordatorio así como los que ya tenemos estipulados como el de iCloud y eso necesito que lo establezcas también para esa tarjeta de crédito")
+            print("   Jarvis: \(r)")
+            check(r.hasPrefix("Listo, señor") && !r.contains("no puedo"), "la segunda frase también: activa el recordatorio, no dice «no puedo»")
+            m.dinero.book.corte.map { _ in () }
+            let cal = Calendar.current
+            let dia26 = cal.date(from: DateComponents(year: 2026, month: 11, day: 26))!
+            print("   El 26 de nov le diría: \(m.dinero.book.cutNotice(now: dia26) ?? "(nada)")")
+            check(m.dinero.book.cutNotice(now: dia26) != nil && m.dinero.book.cutNotice(now: cal.date(from: DateComponents(year: 2026, month: 11, day: 24))!) == nil, "avisa el 26, no el 24")
+            r = decir("cuándo corta mi tarjeta")
+            print("   «cuándo corta mi tarjeta» → \(r)")
+            check(r.contains("corta el 28"), "responde cuándo corta")
+            print("\n== Sin día guardado: pregunta y el «el 28» siguiente es la respuesta ==")
+            try? FileManager.default.removeItem(atPath: d)
+            let m2 = AppModel()
+            m2.input = "quiero un recordatorio de la tarjeta de crédito"; m2.sendMessage(byVoice: false)
+            let q = m2.chat.last?.text ?? ""
+            print("   Jarvis: \(q)")
+            check(q.contains("¿Qué día"), "pregunta qué día corta")
+            m2.input = "el 15"; m2.sendMessage(byVoice: false)
+            check(m2.dinero.book.corte?.dia == 15, "«el 15» quedó como el día de corte: \(String(describing: m2.dinero.book.corte))")
+            print(SondaTest.bad == 0 ? "\nTODO BIEN" : "\nMAL: \(SondaTest.bad) comprobación(es) fallaron")
+            return
+        }
         // JARVIS_TEXTOS=/ruta/mensajes.txt: los mismos pasos, pero ESCRIBIENDO los mensajes (uno por renglón) en el chat.
         if let textos = env["JARVIS_TEXTOS"], let raw = try? String(contentsOfFile: textos, encoding: .utf8) {
             print("== Escribir los mensajes en el chat (sin imágenes) ==")
