@@ -67,6 +67,56 @@ struct HorasTests {
     }
 }
 
+@Suite("Dinero hablado: en pesos, nunca dólares")
+struct DineroHabladoTests {
+    func dice(_ s: String) -> String { SpokenMoney.naturalize(s) }
+
+    @Test("los montos que pediste: «quinientos mil pesos» y «doscientos mil quinientos pesos»")
+    func tusEjemplos() {
+        #expect(dice("$500.000") == "quinientos mil pesos")
+        #expect(dice("$200.500") == "doscientos mil quinientos pesos")
+    }
+
+    @Test("cantidades de todos los tamaños")
+    func tamanos() {
+        #expect(SpokenMoney.pesos(1) == "un peso")
+        #expect(SpokenMoney.pesos(21) == "veintiún pesos")
+        #expect(SpokenMoney.pesos(120) == "ciento veinte pesos")
+        #expect(SpokenMoney.pesos(101) == "ciento un pesos")
+        #expect(SpokenMoney.pesos(1_000) == "mil pesos")
+        #expect(SpokenMoney.pesos(12_900) == "doce mil novecientos pesos")
+        #expect(SpokenMoney.pesos(21_000) == "veintiún mil pesos")
+        #expect(SpokenMoney.pesos(100_000) == "cien mil pesos")
+        #expect(SpokenMoney.pesos(473_670) == "cuatrocientos setenta y tres mil seiscientos setenta pesos")
+        #expect(SpokenMoney.pesos(1_000_000) == "un millón de pesos")
+        #expect(SpokenMoney.pesos(2_000_000) == "dos millones de pesos")
+        #expect(SpokenMoney.pesos(1_454_330) == "un millón cuatrocientos cincuenta y cuatro mil trescientos treinta pesos")
+        #expect(SpokenMoney.pesos(31_000_500) == "treinta y un millones quinientos pesos")
+    }
+
+    @Test("dentro de una frase, con centavos y con espacio después del «$»")
+    func enFrases() {
+        #expect(dice("Debe $473.670 y le quedan $1.454.330 de cupo, señor.") == "Debe cuatrocientos setenta y tres mil seiscientos setenta pesos y le quedan un millón cuatrocientos cincuenta y cuatro mil trescientos treinta pesos de cupo, señor.")
+        #expect(dice("Total ahorrado: $ 920.770,40") == "Total ahorrado: novecientos veinte mil setecientos setenta pesos")
+        #expect(dice("En «Mes» tiene $100.122,52.") == "En «Mes» tiene cien mil ciento veintitrés pesos.")      // redondea, igual que el chat ($100.123)
+        #expect(dice("Hoy puede gastar máximo $30.791.") == "Hoy puede gastar máximo treinta mil setecientos noventa y un pesos.")
+        #expect(dice("Se cobra iCloud ($12.900)") == "Se cobra iCloud (doce mil novecientos pesos)")
+    }
+
+    @Test("lo que no es dinero no se toca")
+    func noEsDinero() {
+        for s in ["Hoy es 20 de noviembre", "Tiene 3 tareas", "cuesta 50 mil", "el símbolo $ solo", "$abc", "a las 3:30"] {
+            #expect(dice(s) == s, "«\(s)»")
+        }
+    }
+
+    @Test("junto con las horas")
+    func conHoras() {
+        let t = SpokenTime.naturalize(SpokenMoney.naturalize("A las 15:30 gastó $23.000 en el Oxxo."))
+        #expect(t == "A las 3 y media de la tarde gastó veintitrés mil pesos en el Oxxo.")
+    }
+}
+
 @Suite("Preguntas de siempre: solo al EMPEZAR")
 struct EmpezarTests {
     @Test("«empecemos con…» y «voy a trabajar en…» sí disparan las preguntas")

@@ -69,7 +69,8 @@ extension VoiceService {
                 case .text(let t):
                     guard !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
                     // Las horas se dicen como una persona («7 de la mañana», «3 y media»), no «siete cero cero». El chat las deja claras.
-                    if await !self.speakLocal(SpokenTime.naturalize(t), token: token) { return }
+                    // El dinero en pesos y en palabras («$500.000» → «quinientos mil pesos»): la voz leía el «$» como dólares.
+                    if await !self.speakLocal(SpokenTime.naturalize(SpokenMoney.naturalize(t)), token: token) { return }
                 case .summary:
                     continue          // quien lo pidió debe sustituirlo por el texto real antes de hablar
                 }
