@@ -164,7 +164,8 @@ extension AppModel {
             return
         }
         // «¿Qué tengo mañana?»: «Señor, para mañana tiene: …» (agenda de mañana y tareas que vencen mañana).
-        if Intent.isTomorrowBriefing(q) {
+        // Solo si es una pregunta suelta (route .chat): «el evento que tengo mañana de gym, bórralo» es otra orden, no «¿qué tengo mañana?».
+        if route == .chat, Intent.isTomorrowBriefing(q) {
             Task { @MainActor in
                 await calendar.load()
                 say(Briefing.tomorrow(now: now, tasks: tasks.tasks, events: calendar.week, calendar: calendar.access))

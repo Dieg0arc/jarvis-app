@@ -73,11 +73,11 @@ public enum EventTalk {
 
     /// Día: «mañana», «el viernes», «el 25 de noviembre».
     public static func day(_ text: String, now: Date, calendar cal: Calendar = .current) -> Date? {
-        if let d = Intent.namedDay(text, now: now) { return d }
+        // Una fecha escrita («mañana 20 de noviembre») manda sobre «mañana»: después de medianoche «mañana» ya es otro día.
         let f = Intent.fold(text).lowercased()
         guard let re = try? NSRegularExpression(pattern: #"\b(\d{1,2})\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\b"#),
               let m = re.firstMatch(in: f, range: NSRange(f.startIndex..., in: f)),
-              let d = group(m, 1, in: f).flatMap({ Int($0) }), let mo = group(m, 2, in: f).flatMap({ months[$0] }) else { return nil }
+              let d = group(m, 1, in: f).flatMap({ Int($0) }), let mo = group(m, 2, in: f).flatMap({ months[$0] }) else { return Intent.namedDay(text, now: now) }
         var comps = DateComponents(year: cal.component(.year, from: now), month: mo, day: d)
         guard var date = cal.date(from: comps) else { return nil }
         if date < cal.startOfDay(for: now) { comps.year = (comps.year ?? 0) + 1; date = cal.date(from: comps) ?? date }
@@ -153,18 +153,25 @@ public enum EventTalk {
     private static let removeVerbs: Set<String> = [
         "quita", "quitar", "quitame", "quitalo", "quitala", "borra", "borrar", "borrame", "borralo", "borrala", "elimina", "eliminar",
         "eliminalo", "eliminala", "cancela", "cancelar", "cancelame", "cancelalo", "cancelala", "saca", "sacar", "sacalo", "sacala",
+        // Como se pide hablando: «necesito que lo borres», «que elimines el evento», «que quites el gym».
+        "borre", "borres", "borremos", "elimine", "elimines", "eliminemos", "quite", "quites", "quitemos", "cancele", "canceles",
+        "cancelemos", "saque", "saques", "borrarlo", "borrarla", "eliminarlo", "eliminarla", "quitarlo", "quitarla", "cancelarlo", "cancelarla",
     ]
     private static let removeStop: Set<String> = [
         "no", "voy", "ir", "iré", "ire", "asistir", "puedo", "el", "la", "los", "las", "al", "del", "de", "mi", "mis", "para", "en", "por", "favor",
         "hoy", "manana", "pasado", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo", "que", "quiero", "necesito",
         "jarvis", "dia", "solo", "ese", "este", "esa", "esta", "evento", "eventos", "agenda", "calendario", "senor", "pero", "demas",
         "otros", "ya", "me", "se", "lo", "un", "una", "con", "y", "o", "a", "tengo", "hay", "entonces", "bueno", "mejor", "dias", "futuros",
+        "llama", "llame", "llamado", "llamada", "nombre", "tarea", "noviembre", "diciembre", "enero", "febrero", "marzo", "abril",
+        "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
     ]
 
     /// «Mañana no voy al gym» / «quita el gym de mañana» / «cancela la reunión del viernes»: quitar algo de UN día. Hace falta el día.
     public static func removal(_ text: String, now: Date, calendar cal: Calendar = .current) -> RemovalRequest? {
         let words = MorningRoutine.words(text)
-        if words.contains("tarea") || words.contains("tareas") || words.contains("recordatorio") || words.contains("recordatorios") { return nil }
+        // «Borra la tarea…» es una tarea (no se puede). Pero «la tarea o bueno el calendario… bórralo» habla del calendario.
+        let aboutCalendar = words.contains("calendario") || words.contains("evento") || words.contains("eventos")
+        if !aboutCalendar, words.contains("tarea") || words.contains("tareas") || words.contains("recordatorio") || words.contains("recordatorios") { return nil }
         let spaced = " " + words.joined(separator: " ") + " "
         let wontGo = ["no voy a ir", "no voy a", "no voy al", "no voy a la", "no voy", "no puedo ir", "no voy a asistir", "no asistire"].contains { spaced.contains(" \($0) ") }
         guard words.contains(where: { removeVerbs.contains($0) }) || wontGo else { return nil }
@@ -184,14 +191,42 @@ public enum EventTalk {
     /// Los eventos de ese día cuyo nombre se parece a lo que dijiste («gym» → «Gym - Espaldiña»; «gimnasio» también).
     public static func match(_ request: RemovalRequest, events all: [CalEvent], calendar cal: Calendar = .current) -> [CalEvent] {
         let events = Self.events(on: request.day, in: all, calendar: cal)
+        // «Jim», «gim»: así oye el dictado «gym».
+        let gym = ["gym", "gimnasio"]
         let synonyms: [String: [String]] = [
-            "gym": ["gym", "gimnasio"], "gimnasio": ["gym", "gimnasio"], "gimnasia": ["gym", "gimnasio"],
-            "entrenamiento": ["gym", "gimnasio", "entrenamiento"], "entreno": ["gym", "gimnasio", "entrenamiento"],
+            "gym": gym, "gimnasio": gym, "gimnasia": gym, "jim": gym, "gim": gym, "yim": gym, "yin": gym, "gin": gym,
+            "entrenamiento": gym + ["entrenamiento"], "entreno": gym + ["entrenamiento"],
         ]
-        return events.filter { e in
+        func score(_ e: CalEvent) -> Int {
             let title = Intent.fold(e.title).lowercased()
-            return request.words.contains { w in (synonyms[w] ?? [w]).contains { title.contains($0) } }
+            let titleWords = MorningRoutine.words(e.title)
+            return request.words.filter { w in
+                if (synonyms[w] ?? [w]).contains(where: { title.contains($0) }) { return true }
+                // El dictado destroza los nombres («espaldilla» por «Espaldiña»): se tolera 1–2 letras de diferencia.
+                guard w.count >= 5 else { return false }
+                let tolerance = w.count >= 8 ? 2 : 1
+                return titleWords.contains { $0.count >= 4 && distance($0, w) <= tolerance }
+            }.count
         }
+        let scored = events.map { ($0, score($0)) }.filter { $0.1 > 0 }
+        guard let best = scored.map(\.1).max() else { return [] }
+        return scored.filter { $0.1 == best }.map(\.0)       // «gym espaldilla» → solo «Gym - Espaldiña», no «Gym - Pechito»
+    }
+
+    /// Cuántas letras hay que cambiar para pasar de una palabra a otra (Levenshtein).
+    static func distance(_ a: String, _ b: String) -> Int {
+        let x = Array(a), y = Array(b)
+        if x.isEmpty { return y.count }
+        if y.isEmpty { return x.count }
+        var prev = Array(0...y.count)
+        for i in 1...x.count {
+            var cur = [i] + Array(repeating: 0, count: y.count)
+            for j in 1...y.count {
+                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (x[i - 1] == y[j - 1] ? 0 : 1))
+            }
+            prev = cur
+        }
+        return prev[y.count]
     }
 
     public static let askBoth = "¿Qué día y a qué hora, señor? Por ejemplo: «crea un evento mañana de 9 a 10 de la mañana que se llame aeropuerto»."

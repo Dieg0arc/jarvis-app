@@ -122,7 +122,8 @@ public struct Proposal: Hashable {
             if let s = start, let e = end {
                 let cal = Calendar.current
                 let m: (Date) -> Int = { cal.component(.hour, from: $0) * 60 + cal.component(.minute, from: $0) }
-                out.append(Proposal.day(s).prefix(1).uppercased() + Proposal.day(s).dropFirst() + " · " + SpokenTime.say(rangeFrom: m(s), to: m(e)))
+                let label = Proposal.dayLabel(s)
+                out.append(label.prefix(1).uppercased() + label.dropFirst() + " · " + SpokenTime.say(rangeFrom: m(s), to: m(e)))
             }
             if let clash = notes, !clash.isEmpty { out.append("Ojo: \(clash)") }
         case .removeEvent:
@@ -130,7 +131,7 @@ public struct Proposal: Hashable {
             if let s = start, let e = end {
                 let cal = Calendar.current
                 let m: (Date) -> Int = { cal.component(.hour, from: $0) * 60 + cal.component(.minute, from: $0) }
-                out.append("Solo " + Proposal.day(s) + " · " + SpokenTime.say(rangeFrom: m(s), to: m(e)))
+                out.append("Solo " + Proposal.dayLabel(s) + " · " + SpokenTime.say(rangeFrom: m(s), to: m(e)))
             }
             out.append("Los demás días no se tocan.")
         }
@@ -147,6 +148,17 @@ public struct Proposal: Hashable {
         f.locale = Locale(identifier: "es_ES")
         f.dateFormat = "EEEE d 'de' MMMM"
         return f.string(from: d)
+    }
+
+    /// «mañana (sábado 21 de noviembre)»: «hoy / mañana / ayer» con la fecha exacta al lado, para que después de medianoche
+    /// no haya duda de qué día es «mañana». Otro día: «viernes 20 de noviembre».
+    public static func dayLabel(_ d: Date, now: Date = Date()) -> String {
+        let base = day(d, now: now)
+        guard ["hoy", "mañana", "ayer"].contains(base) else { return base }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "es_ES")
+        f.dateFormat = "EEEE d 'de' MMMM"
+        return "\(base) (\(f.string(from: d)))"
     }
 
     public static func pretty(_ due: String) -> String {

@@ -15,10 +15,18 @@ extension AppModel {
 
     /// «Mañana no voy al gym»: busca ese evento en tu agenda de ese día. Uno solo → tarjeta «Quitar solo ese día» (con tu clic);
     /// varios → pregunta cuál; ninguno → lo dice y cuenta qué sí tiene ese día. Nada se quita sin el clic.
-    func removalReply(_ r: RemovalRequest) async -> (text: String?, card: Proposal?) {
+    func removalReply(_ original: RemovalRequest) async -> (text: String?, card: Proposal?) {
         await calendar.load()
-        let day = Proposal.day(r.day, now: Clock.now)
         let cal = Calendar.current
+        var r = original
+        // Después de medianoche «mañana» ya es otro día, pero para ti sigue siendo «mañana» el que viene al dormir: si el gym no está
+        // en ese día pero sí en el anterior (el de hoy, de madrugada), se usa ese. La tarjeta dice la fecha exacta.
+        if cal.component(.hour, from: Clock.now) < 5, EventTalk.match(r, events: calendar.week).isEmpty,
+           let before = cal.date(byAdding: .day, value: -1, to: r.day),
+           !EventTalk.match(RemovalRequest(day: before, words: r.words), events: calendar.week).isEmpty {
+            r = RemovalRequest(day: before, words: r.words)
+        }
+        let day = Proposal.day(r.day, now: Clock.now)
         let minutes: (Date) -> Int = { cal.component(.hour, from: $0) * 60 + cal.component(.minute, from: $0) }
         let hits = EventTalk.match(r, events: calendar.week)
         func list(_ es: [CalEvent]) -> String {

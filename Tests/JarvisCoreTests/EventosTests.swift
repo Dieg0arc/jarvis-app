@@ -110,6 +110,40 @@ struct QuitarUnDiaTests {
         }
     }
 
+    @Test("tus frases reales de las capturas (con las faltas del dictado)")
+    func fraseReal() {
+        let casos: [(String, [String])] = [
+            ("La tarea o bueno el calendario que tengo para mañana de gym espaldilla bórralo sólo el de mañana", ["gym", "espaldilla"]),
+            ("necesito que el evento que tengo mañana de gym lo borres sólo el de mañana 20 de noviembre", ["gym"]),
+            ("necesito que elimines el evento de mañana que se llama gym", ["gym"]),
+            ("Mañana tengo un evento que se llama Jim-espaldilla bórralo", ["jim", "espaldilla"]),
+        ]
+        for (q, palabras) in casos {
+            guard let r = EventTalk.removal(q, now: ahora) else { Issue.record("«\(q)» debía pedir quitar algo"); continue }
+            #expect(Set(palabras).isSubset(of: Set(r.words)), "«\(q)» → \(r.words)")
+            #expect(Calendar.current.component(.day, from: r.day) == 20, "«\(q)»")
+            if case .removeEvent = Router.decide(q, now: ahora) {} else { Issue.record("«\(q)» debía ir a la tarjeta de quitar: \(Router.decide(q, now: ahora))") }
+        }
+    }
+
+    @Test("una fecha escrita manda sobre «mañana» (después de medianoche «mañana» es otro día)")
+    func fechaEscrita() {
+        let pasadaLaMedianoche = Calendar.current.date(byAdding: .hour, value: 2, to: ahora)!      // 20-nov 01:00
+        let r = EventTalk.removal("mañana no voy al gym el 20 de noviembre", now: pasadaLaMedianoche)
+        #expect(r.map { Calendar.current.component(.day, from: $0.day) } == 20)
+    }
+
+    @Test("el dictado destroza el nombre y aun así lo encuentra, y distingue entre dos gyms")
+    func dictado() {
+        let eventos = [ev("a", "Gym - Pechito", day: 20, 20, 22), ev("b", "Gym - Espaldiña", day: 20, 9, 11), ev("c", "Aeropuerto", day: 20, 9, 10)]
+        let dia = Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 20))!
+        #expect(EventTalk.match(RemovalRequest(day: dia, words: ["jim", "espaldilla"]), events: eventos).map(\.id) == ["b"])
+        #expect(EventTalk.match(RemovalRequest(day: dia, words: ["gym"]), events: eventos).map(\.id) == ["b", "a"])      // dos (por hora): pregunta cuál
+        #expect(EventTalk.match(RemovalRequest(day: dia, words: ["aeropuerto"]), events: eventos).map(\.id) == ["c"])
+        #expect(EventTalk.match(RemovalRequest(day: dia, words: ["dentista"]), events: eventos).isEmpty)
+        #expect(EventTalk.distance("espaldilla", "espaldina") == 2)
+    }
+
     @Test("el router lo manda a la tarjeta de quitar")
     func router() {
         guard case .removeEvent(let r) = Router.decide("mañana no voy al gym", now: ahora) else { Issue.record("debía ser quitar un evento: \(Router.decide("mañana no voy al gym", now: ahora))"); return }
