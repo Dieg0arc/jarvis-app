@@ -43,8 +43,9 @@ extension AppModel {
         let slots = FreeSlots.compute(events: calendar.events, day: now, now: now)
         let pending = tasks.tasks.filter { !$0.done }
         chat.removeAll { $0.id == wait.id }
+        // Saludo y fecha solo al abrir la app (la primera vez del día). Si lo pides tú, ya están hablando: va directo.
         var text = Briefing.facts(now: now, tasks: pending, events: calendar.events,
-                                  slots: slots, calendar: calendar.access)
+                                  slots: slots, calendar: calendar.access, greeting: waitForTasks)
         let plan = Briefing.plan(now: now, tasks: pending, slots: slots, calendarKnown: calendar.access == .granted)
         if !plan.text.isEmpty { text += "\n**Plan sugerido**\n" + plan.text }
         chat.append(ChatMessage(role: .assistant, text: text))

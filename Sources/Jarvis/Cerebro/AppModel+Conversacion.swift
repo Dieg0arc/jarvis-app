@@ -27,6 +27,8 @@ extension AppModel {
         case .expense, .budget:
             let r = confirmExpense(p)       // gastos.json: solo se escribe aquí, con tu clic
             finish(r.ok, r.text)
+        case .event:
+            confirmEvent(p, done: finish)   // Calendario: solo agrega un evento nuevo, y solo aquí, con tu clic
         }
     }
 
@@ -64,7 +66,7 @@ extension AppModel {
         // QUÉ hacer con la frase lo deciden reglas en código (Router), no el modelo: una tarea solo se crea si lo pides.
         let route = Router.decide(q, hasRecentContext: focus != nil, projects: ProjectsFile.load() ?? ProjectBook(),
                                   lastProject: UserDefaults.standard.string(forKey: Self.lastProjectKey),
-                                  inspect: ProjectLauncher.inspect)
+                                  inspect: ProjectLauncher.inspect, now: now)
         func say(_ text: String) { chat.append(ChatMessage(role: .assistant, text: text)) }
 
         // Controlar a Jarvis: no queda escrito en el chat.
@@ -156,11 +158,19 @@ extension AppModel {
             Task { await runBriefing(waitForTasks: false) }
             return
         }
+        // «¿Qué tengo mañana?»: «Señor, para mañana tiene: …» (agenda de mañana y tareas que vencen mañana).
+        if Intent.isTomorrowBriefing(q) {
+            Task { @MainActor in
+                await calendar.load()
+                say(Briefing.tomorrow(now: now, tasks: tasks.tasks, events: calendar.week, calendar: calendar.access))
+            }
+            return
+        }
         // Gastos («gasté 38 mil en almuerzo», «mi presupuesto es…», «¿cuánto he gastado?»): tarjeta con tu clic o respuesta directa.
         // Va antes de la libreta, que también habla de «cuánto gasto» (pero de tus cobros fijos).
         var spendingRoute = false
         switch route {
-        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .openWeb, .dropped, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop, .ultron, .news, .newsAsk: spendingRoute = true
+        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .openWeb, .dropped, .createEvent, .askEvent, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop, .ultron, .news, .newsAsk: spendingRoute = true
         default: break
         }
         if !spendingRoute, handleExpenses(q, say: say) { return }
@@ -171,7 +181,7 @@ extension AppModel {
         if case .news = route { opensSomething = true }
         if case .newsAsk = route { opensSomething = true }      // «novedades del gym» no es «¿qué me toca en el gym?»
         switch route {                                          // tus proyectos tampoco son preguntas de la libreta
-        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .openWeb, .dropped, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
+        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .openWeb, .dropped, .createEvent, .askEvent, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
         default: break
         }
         if !opensSomething, let book = liveLife, let a = LifeAnswers.answer(q, now: now, book: book) {
@@ -241,6 +251,14 @@ extension AppModel {
             say(openWebNow(req))
         case .dropped:
             say(ActionTalk.declined)
+        case .createEvent(let draft):
+            // Tarjeta con el nombre, el día y la hora (y si se cruza con algo). Se crea SOLO con tu clic en Confirmar.
+            Task { @MainActor in
+                await calendar.load()                      // para avisar bien si se cruza con algo
+                chat.append(ChatMessage(role: .assistant, text: "", proposal: proposeEvent(draft)))
+            }
+        case .askEvent(let ask):
+            say(ask)
         case .runCommand(let req):
             say(offerCommand(req))
         case .projectsInfo(let text):
@@ -309,7 +327,7 @@ extension AppModel {
             let reply = try await jarvis.chat(q, history: history, system: system)
             if Intent.claimsAction(reply) {
                 // En charla libre no se escribe nada: no dejamos pasar un «ya lo hice» falso.
-                chat.append(ChatMessage(role: .assistant, text: "No hice nada con eso, señor, y no quiero que lo dé por hecho. Dígame la orden otra vez: una tarea («anota…»), un comando («ejecuta el comando…»), «haz git pull» o «abre Spotify»."))
+                chat.append(ChatMessage(role: .assistant, text: "No hice nada con eso, señor, y no quiero que lo dé por hecho. Dígame la orden otra vez: un evento («crea un evento mañana de 9 a 10 que se llame aeropuerto»), una tarea («anota…»), un comando («ejecuta el comando…»), «haz git pull» o «abre Spotify»."))
             } else {
                 chat.append(ChatMessage(role: .assistant, text: Self.humanized(reply)))
             }

@@ -11,7 +11,7 @@ public enum ProposalStatus: Hashable {
 }
 
 public struct Proposal: Hashable {
-    public enum Kind: String, Hashable { case create, complete, update, expense, budget }
+    public enum Kind: String, Hashable { case create, complete, update, expense, budget, event }
 
     public var kind: Kind
     public var rid: String = ""          // identificador de la tarea (complete / update)
@@ -27,6 +27,16 @@ public struct Proposal: Hashable {
     public var category: String = ""
     public var note: String = ""
     public var expenseDate: Date? = nil
+    // Evento del Calendario (event): título en `title`, aviso de cruces en `notes`.
+    public var start: Date? = nil
+    public var end: Date? = nil
+
+    /// «Crear evento»: nada se escribe en el Calendario hasta que confirmes la tarjeta. `clash`: con qué se cruza (si se cruza).
+    public static func event(_ d: EventDraft, clash: String? = nil) -> Proposal {
+        var p = Proposal(kind: .event)
+        p.title = d.title; p.start = d.start; p.end = d.end; p.notes = clash
+        return p
+    }
 
     /// «Anotar gasto»: nada se guarda hasta que confirmes la tarjeta.
     public static func expense(_ d: ExpenseDraft) -> Proposal {
@@ -44,8 +54,8 @@ public struct Proposal: Hashable {
     /// La orden que entiende reminders_write.py. Solo la usa la app cuando confirmas.
     public var command: [String: Any] {
         switch kind {
-        case .expense, .budget:
-            return [:]       // no es una orden de Recordatorios: lo guarda GastoStore al confirmar
+        case .expense, .budget, .event:
+            return [:]       // no es una orden de Recordatorios: lo guarda GastoStore (gastos) o CalendarStore (evento) al confirmar
         case .create:
             var c: [String: Any] = ["action": "create", "list": list, "title": title ?? ""]
             if let due { c["due"] = due }
@@ -71,6 +81,7 @@ public struct Proposal: Hashable {
         case .update: return "Editar tarea"
         case .expense: return "Anotar un gasto"
         case .budget: return "Definir presupuesto mensual"
+        case .event: return "Crear evento en el Calendario"
         }
     }
 
@@ -98,6 +109,14 @@ public struct Proposal: Hashable {
             if let d = expenseDate { out.append("Fecha: \(Proposal.day(d))") }
         case .budget:
             out.append("\(Pesos.format(amount)) al mes")
+        case .event:
+            out.append("«\(title ?? "Evento")»")
+            if let s = start, let e = end {
+                let cal = Calendar.current
+                let m: (Date) -> Int = { cal.component(.hour, from: $0) * 60 + cal.component(.minute, from: $0) }
+                out.append(Proposal.day(s).prefix(1).uppercased() + Proposal.day(s).dropFirst() + " · " + SpokenTime.say(rangeFrom: m(s), to: m(e)))
+            }
+            if let clash = notes, !clash.isEmpty { out.append("Ojo: \(clash)") }
         }
         return out
     }
@@ -107,6 +126,7 @@ public struct Proposal: Hashable {
         let cal = Calendar.current
         if cal.isDate(d, inSameDayAs: now) { return "hoy" }
         if let y = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(d, inSameDayAs: y) { return "ayer" }
+        if let t = cal.date(byAdding: .day, value: 1, to: now), cal.isDate(d, inSameDayAs: t) { return "mañana" }
         let f = DateFormatter()
         f.locale = Locale(identifier: "es_ES")
         f.dateFormat = "EEEE d 'de' MMMM"

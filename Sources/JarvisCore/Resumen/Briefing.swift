@@ -48,12 +48,14 @@ public enum Briefing {
     }
 
     /// Mensaje inmediato con la agenda, los huecos y las tareas. No usa el modelo.
+    /// `greeting`: con saludo y fecha (la primera vez del día, al abrir la app). Si lo pides tú («¿qué tengo hoy?») ya están hablando:
+    /// va directo, «Señor, para hoy tiene: …», sin volver a saludar.
     public static func facts(now: Date, tasks: [TaskItem], events: [CalEvent], slots: [FreeSlots.Slot],
-                      calendar: CalendarAccess) -> String {
+                      calendar: CalendarAccess, greeting: Bool = true) -> String {
         let g = group(tasks, now: now)
-        var out = "\(greetingText(now)), señor. Hoy es \(spanishDate(now).lowercased()).\n"
+        var out = greeting ? "\(greetingText(now)), señor. Hoy es \(spanishDate(now).lowercased()).\n" : ""
 
-        out += "\n**Agenda de hoy**\n"
+        if greeting { out += "\n**Agenda de hoy**\n" }
         switch calendar {
         case .denied:
             out += "No tengo permiso para leer tu calendario. Actívalo en Ajustes del Sistema → Privacidad y seguridad → Calendarios.\n"
@@ -61,13 +63,14 @@ public enum Briefing {
             out += "Aún no he podido leer tu calendario.\n"
         case .granted:
             if events.isEmpty {
-                out += "Sin eventos hoy.\n"
+                out += greeting ? "Sin eventos hoy.\n" : "Señor, para hoy no tiene nada en la agenda.\n"
             } else {
+                if !greeting { out += "Señor, para hoy tiene:\n" }
                 for e in events {
                     out += e.allDay ? "• Todo el día — \(e.title)\n" : "• \(hm(e.start))–\(hm(e.end)) — \(e.title)\n"
                 }
                 if slots.isEmpty {
-                    out += "No te queda ningún hueco libre de 30 min o más.\n"
+                    out += greeting ? "No te queda ningún hueco libre de 30 min o más.\n" : "No le queda ningún hueco libre de 30 min o más.\n"
                 } else {
                     out += "Libre: " + slots.map { "\(hm($0.start))–\(hm($0.end))" }.joined(separator: ", ") + "\n"
                 }
@@ -76,7 +79,7 @@ public enum Briefing {
 
         let pending = g.overdue.count + g.today.count + g.undated.count + g.later.count
         if pending == 0 {
-            out += "\n**Tareas**\nNo tienes tareas pendientes.\n"
+            out += greeting ? "\n**Tareas**\nNo tienes tareas pendientes.\n" : "\nNo tiene tareas pendientes.\n"
             return out
         }
         func block(_ title: String, _ items: [TaskItem]) {
@@ -88,6 +91,30 @@ public enum Briefing {
         block("Vencidas", g.overdue)
         block("Para hoy", g.today)
         block("Sin fecha", g.undated)
+        return out
+    }
+
+    /// «¿Qué tengo mañana?»: «Señor, para mañana tiene: …». `events` trae varios días (la semana); aquí solo cuentan los de mañana.
+    public static func tomorrow(now: Date, tasks: [TaskItem], events: [CalEvent], calendar: CalendarAccess) -> String {
+        let cal = Calendar.current
+        guard let day = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: now)),
+              let next = cal.date(byAdding: .day, value: 1, to: day) else { return "No pude calcular mañana, señor." }
+        var out = ""
+        switch calendar {
+        case .denied: out = "No tengo permiso para leer su calendario, señor. Actívelo en Ajustes del Sistema → Privacidad y seguridad → Calendarios.\n"
+        case .unknown: out = "Aún no he podido leer su calendario, señor.\n"
+        case .granted:
+            let mine = events.filter { $0.start < next && $0.end > day }.sorted { $0.start < $1.start }
+            if mine.isEmpty { out = "Señor, para mañana no tiene nada en la agenda.\n" }
+            else {
+                out = "Señor, para mañana tiene:\n"
+                for e in mine { out += e.allDay ? "• Todo el día — \(e.title)\n" : "• \(hm(e.start))–\(hm(e.end)) — \(e.title)\n" }
+            }
+        }
+        let due = tasks.filter { !$0.done && ($0.due.map { $0 >= day && $0 < next } ?? false) }
+        if !due.isEmpty {
+            out += "\nY estas tareas vencen mañana:\n" + due.prefix(6).map { "• \($0.title)" }.joined(separator: "\n") + "\n"
+        }
         return out
     }
 

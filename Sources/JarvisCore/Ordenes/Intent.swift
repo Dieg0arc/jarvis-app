@@ -34,6 +34,11 @@ public enum Intent {
         // Afirmar que ya se hizo algo de verdad (Claude, comandos, apps): en charla libre nada de eso ocurre.
         "le he encargado", "he encargado", "le encargue", "le he pedido a claude", "le pedi a claude", "he ejecutado", "he abierto", "he iniciado",
         "he lanzado", "he realizado", "ya lo ejecute", "ya lo abri", "ya lo hice", "ya esta hecho", "ya lo envie", "he enviado", "he sincronizado",
+        // El error real del 19-nov: «Estoy creando el evento Aeropuerto» / «está programado para mañana» sin haber creado nada.
+        "estoy creando", "estoy agregando", "estoy programando", "estoy agendando", "estoy anotando", "estoy guardando", "estoy abriendo",
+        "esta programado", "esta agendado", "esta creado", "ha sido programado", "ha sido agendado", "ha sido creado", "quedo programado",
+        "quedo agendado", "he programado", "he agendado", "ya programe", "ya agende", "lo programe", "lo agende", "ya lo programe", "ya lo agende",
+        "lo he creado", "lo he agregado", "lo he programado", "evento creado", "evento agregado", "listo, el evento",
     ]
 
     public static func claimsAction(_ reply: String) -> Bool {
@@ -70,6 +75,17 @@ public enum Intent {
     public static func isBriefing(_ text: String) -> Bool {
         let t = fold(text)
         return briefingPhrases.contains { t.contains($0) }
+    }
+
+    private static let tomorrowPhrases = [
+        "que tengo manana", "que tengo para manana", "que hago manana", "que debo hacer manana", "mi agenda de manana", "que hay manana",
+        "que tengo en la agenda manana", "que tengo en mi agenda manana", "que tengo en el calendario manana", "que tengo en mi calendario manana",
+    ]
+
+    /// «¿Qué tengo mañana?»: el día de mañana en la agenda.
+    public static func isTomorrowBriefing(_ text: String) -> Bool {
+        let t = fold(text)
+        return tomorrowPhrases.contains { t.contains($0) }
     }
 
     public static func isDelete(_ text: String) -> Bool {

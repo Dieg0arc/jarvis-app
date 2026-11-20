@@ -296,6 +296,22 @@ enum ProyectosTest {
         check(r.abierto == ["https://mail.google.com"] && r.texto.contains("Gmail") && m.pendingAuth == nil, "«abre gmail» abre la página en el navegador, sin preguntar: \(r.abierto)")
         r = await decir("necesito que en Brave browser abra un link que se llame Gmail.com")
         check(r.abierto == ["https://gmail.com"] && m.pendingAuth == nil, "la frase real de Diego abre gmail.com: \(r.abierto)")
+
+        print("\n== Eventos del Calendario: tarjeta, y solo con tu clic se crea (aquí simulado: no toca tu Calendario) ==")
+        r = await decir("necesito que crees un evento en mi calendario para mañana de nueve a 10 de la mañana que se llame aeropuerto")
+        let tarjetaEvento = m.chat.last?.proposal
+        check(tarjetaEvento?.kind == .event && tarjetaEvento?.title == "Aeropuerto" && r.abierto.isEmpty,
+              "«crees un evento…» → tarjeta «\(tarjetaEvento?.lines.joined(separator: " | ") ?? "ninguna")», y NO se creó nada todavía: \(r.abierto)")
+        if let msg = m.chat.last { m.confirm(msg) }
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        check(RoutineConfig.abiertoEnPruebas == ["evento:Aeropuerto"], "al confirmar se crea el evento: \(RoutineConfig.abiertoEnPruebas)")
+        if case .done? = m.chat.last?.proposal?.status { check(true, "la tarjeta queda en «hecho»") } else { check(false, "la tarjeta quedó en estado hecho") }
+        r = await decir("necesito que programemos unas cosas para el calendario de mañana")
+        check(r.texto.contains("¿A qué hora") && m.chat.last?.proposal == nil, "sin hora: pregunta en vez de inventar: «\(r.texto)»")
+        r = await decir("qué tengo para hoy")
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        let resumen = m.chat.last?.text ?? ""
+        check(!resumen.contains("Buenas") && !resumen.contains("Preparando"), "«qué tengo para hoy» responde directo, sin volver a saludar: «\(resumen.prefix(60))»")
         r = await decir("abre zzqqxx")
         check(r.texto.contains("No encontré una app"), "si no existe lo dice: «\(r.texto)»")
         r = await decir("ejecuta el comando echo hola en Fingest")

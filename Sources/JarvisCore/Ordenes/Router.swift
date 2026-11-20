@@ -51,6 +51,10 @@ public enum Router {
         case openWeb(WebRequest)
         /// Solo dijiste que NO a algo («no quiero la playlist»): no se hace y se acepta.
         case dropped
+        /// «Crea un evento mañana de 9 a 10…»: tarjeta para crear el evento en el Calendario (solo con tu clic).
+        case createEvent(EventDraft)
+        /// Pidió un evento pero falta el día, la hora o ambos: se le pregunta (texto ya armado).
+        case askEvent(String)
         /// «Ejecuta el comando npm test en Fingest»: se muestra tal cual y se corre solo con tu sí.
         case runCommand(CommandRequest)
         /// Pegó rutas o enlaces hablando de «el proyecto», pero no dijo cómo se llama: se lo pregunta (no adivina un nombre).
@@ -127,7 +131,7 @@ public enum Router {
     // MARK: Decidir
 
     public static func decide(_ text: String, hasRecentContext: Bool = false, projects: ProjectBook = ProjectBook(), lastProject: String? = nil,
-                              inspect: PathInspector = { _ in .missing }) -> Route {
+                              inspect: PathInspector = { _ in .missing }, now: Date = Date()) -> Route {
         var text = ActionTalk.normalizeDictation(text)             // «get pool» → «git pull»
         // Lo que NIEGAS no se hace («no quiero que pongas mi playlist y programa una reunión» → solo la reunión).
         switch Negation.strip(text) {
@@ -177,6 +181,15 @@ public enum Router {
         // Páginas web («abre Gmail», «gmail.com en Brave»): directo, sin preguntar. Después de enseñar proyectos (un enlace pegado
         // no es una orden de abrir) y antes de «tengo que…», de crear tareas y de abrir apps.
         if !isQuestion || isPolite, let web = WebTalk.request(text) { return .openWeb(web) }
+
+        // Un evento del Calendario («crea un evento mañana de 9 a 10 que se llame aeropuerto»): antes de crear tareas, que también
+        // usan «crea / agrega / programa». «Anota…» y «recuérdame…» siguen siendo tareas.
+        if !isQuestion || isPolite, let event = EventTalk.parse(text, now: now) {
+            switch event {
+            case .draft(let d): return .createEvent(d)
+            case .needsInfo(let ask): return .askEvent(ask)
+            }
+        }
 
         // 3) Crear una tarea: SOLO si lo pides explícito
         if (createCue(t, w) || scheduleCue(t, w)) && !isQuestion {

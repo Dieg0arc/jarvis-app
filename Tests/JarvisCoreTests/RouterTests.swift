@@ -104,7 +104,9 @@ struct RouterTests {
     func negacionFraseReal() {
         let q = "no quiero que pongas mi playlist y necesito que programes una reunión o bueno una salida para mañana de nueve a 10 de la mañana"
         if case .ultron = ruta(q) { Issue.record("puso la playlist aunque dijo que NO") }
-        #expect(ruta(q) == .createTask(hasTitle: true))
+        guard case .createEvent(let d) = ruta(q) else { Issue.record("debía preparar el evento: \(ruta(q))"); return }
+        let c = Calendar.current.dateComponents([.hour], from: d.start), e = Calendar.current.dateComponents([.hour], from: d.end)
+        #expect(c.hour == 9 && e.hour == 10)
     }
 
     @Test("solo decir que no a algo que Jarvis hace: lo acepta y no hace nada")
@@ -130,12 +132,15 @@ struct RouterTests {
 
     // MARK: «Programa / programemos / agendemos» = agendar (pero «programar» código no)
 
-    @Test("«programemos algo para el calendario de mañana» pide agendar, y pregunta qué")
+    @Test("«programemos algo para el calendario de mañana» es un evento: con hora lo prepara, sin hora pregunta")
     func programemos() {
-        #expect(ruta("necesito que programemos una ciertas cosas para el calendario de mañana") == .createTask(hasTitle: false))
-        #expect(ruta("programa una reunión mañana a las 9") == .createTask(hasTitle: true))
-        #expect(ruta("agendemos una salida para el viernes") == .createTask(hasTitle: true))
-        #expect(ruta("necesito que me programes una salida para mañana") == .createTask(hasTitle: true))
+        #expect(ruta("necesito que programemos una ciertas cosas para el calendario de mañana") == .askEvent(EventTalk.askTime))
+        #expect(ruta("agendemos una salida para el viernes") == .askEvent(EventTalk.askTime))
+        #expect(ruta("necesito que me programes una salida para mañana") == .askEvent(EventTalk.askTime))
+        guard case .createEvent(let d) = ruta("programa una reunión mañana a las 9") else { Issue.record("debía preparar un evento"); return }
+        #expect(d.title == "Reunión")
+        // Las TAREAS siguen con «anota / recuérdame»:
+        #expect(ruta("anota comprar café mañana") == .createTask(hasTitle: true))
     }
 
     @Test("programar código no es agendar")

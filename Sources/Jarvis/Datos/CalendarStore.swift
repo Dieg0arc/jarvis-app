@@ -2,7 +2,8 @@ import EventKit
 import Foundation
 import JarvisCore
 
-/// Lee los eventos de un día con EventKit. Solo lectura: Jarvis nunca escribe en el calendario.
+/// Lee los eventos de un día con EventKit. Escribe UNA sola cosa: un evento nuevo, cuando confirmas su tarjeta (`createEvent`).
+/// Nunca borra ni cambia un evento que ya existe.
 @MainActor
 final class CalendarStore: ObservableObject {
     @Published var events: [CalEvent] = []
@@ -22,6 +23,23 @@ final class CalendarStore: ObservableObject {
         default:
             return false
         }
+    }
+
+    /// Crea un evento NUEVO en el calendario por defecto. Solo se llama con el clic de Diego en la tarjeta. Solo agrega: nunca borra
+    /// ni modifica lo que ya hay. Después recarga la agenda para que se vea al instante.
+    func createEvent(_ d: EventDraft) async -> (ok: Bool, text: String) {
+        guard await requestAccess() else { return (false, "No tengo permiso para escribir en su Calendario.") }
+        guard let target = store.defaultCalendarForNewEvents, target.allowsContentModifications else {
+            return (false, "No encontré un calendario donde pueda guardarlo.")
+        }
+        let ev = EKEvent(eventStore: store)
+        ev.title = d.title
+        ev.startDate = d.start
+        ev.endDate = d.end
+        ev.calendar = target
+        do { try store.save(ev, span: .thisEvent) } catch { return (false, "No se pudo guardar: \(error.localizedDescription)") }
+        await load()
+        return (true, "Evento creado en «\(target.title)»")
     }
 
     /// Carga los eventos del día indicado (por defecto, hoy).
