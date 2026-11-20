@@ -66,7 +66,18 @@ struct ContentView: View {
             if ProcessInfo.processInfo.environment["JARVIS_SELFTEST"] != nil { return }
             model.start()
             Snapshot.scheduleIfRequested()
+            // Siempre se abre en grande. (En las capturas de prueba no: ahí el tamaño lo pone la prueba.)
+            if ProcessInfo.processInfo.environment["JARVIS_SNAPSHOT"] == nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { Self.fillScreen() }
+            }
         }
+    }
+
+    /// Estira la ventana a toda el área útil de su pantalla (sin entrar en pantalla completa).
+    private static func fillScreen() {
+        guard let win = NSApp.windows.first(where: { $0.contentView != nil && $0.frame.width > 300 }),
+              !win.styleMask.contains(.fullScreen), let screen = win.screen ?? NSScreen.main else { return }
+        win.setFrame(screen.visibleFrame, display: true, animate: true)
     }
 
     /// Si Jarvis te contestó una orden por voz, habla la respuesta; si escribiste, solo la escribe.
