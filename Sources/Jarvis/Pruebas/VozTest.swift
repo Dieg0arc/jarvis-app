@@ -143,7 +143,9 @@ enum VozTest {
         check(!m.routine.isActive, "tu orden la hace el chat normal y la rutina se aparta")
         check(m.chat.last?.text.contains(":") == true || m.chat.last?.text.contains("son las") == true, "contesta la hora: «\(m.chat.last?.text.prefix(60) ?? "")»")
         m.offerFollowUps(after: "qué hora es")
-        check(m.followUps.first == .playlist && m.chat.last?.text == FollowUp.playlist.question, "después pregunta por la playlist: «\(m.chat.last?.text ?? "")»")
+        check(m.followUps.isEmpty && m.chat.last?.text != FollowUp.playlist.question, "una orden cualquiera NO dispara las preguntas")
+        m.offerFollowUps(after: "empecemos con inglés")
+        check(m.followUps.first == .playlist && m.chat.last?.text == FollowUp.playlist.question, "después de «empecemos con…» pregunta por la playlist: «\(m.chat.last?.text ?? "")»")
         await esperarSilencio(m)
 
         m.input = "no"; m.sendMessage(byVoice: false)

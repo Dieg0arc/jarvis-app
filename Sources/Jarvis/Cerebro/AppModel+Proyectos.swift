@@ -80,7 +80,7 @@ extension AppModel {
         // Como un mayordomo: ya abrió lo del trabajo, ahora pregunta (una a la vez) por la playlist, la agenda y las tareas de hoy.
         // En clase NO pregunta (la clase se avisa por chat y no se ofrece música).
         let inClass = liveLife?.currentClass(now: Clock.now) != nil
-        let chain = FollowUp.chain(after: goal)
+        let chain = FollowUp.isStart(goal) ? FollowUp.chain(after: goal) : []     // solo si dijiste «empecemos / voy a trabajar en…»
         if links + terminals + files > 0, !inClass, let first = chain.first {
             followUps = chain
             reply += " " + first.question

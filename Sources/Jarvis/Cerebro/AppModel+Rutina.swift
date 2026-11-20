@@ -105,6 +105,7 @@ extension AppModel {
 
     func offerFollowUps(after goal: String) {
         guard followUps.isEmpty, pendingProject == nil, !awaitingNewsKind, !protocolRunning, pendingProtocol == nil else { return }
+        guard FollowUp.isStart(goal) else { return }        // solo después de «empecemos con…»: las demás órdenes se hacen y ya
         let chain = FollowUp.chain(after: goal)
         guard let first = chain.first else { return }
         followUps = chain
