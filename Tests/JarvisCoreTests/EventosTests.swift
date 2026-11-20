@@ -90,6 +90,63 @@ struct EventosTests {
     }
 }
 
+@Suite("Quitar un evento de UN solo día")
+struct QuitarUnDiaTests {
+    func ev(_ id: String, _ title: String, day: Int, _ h1: Int, _ h2: Int) -> CalEvent {
+        var c = DateComponents(); c.year = 2026; c.month = 11; c.day = day
+        c.hour = h1; let s = Calendar.current.date(from: c)!
+        c.hour = h2; let e = Calendar.current.date(from: c)!
+        return CalEvent(id: id, title: title, start: s, end: e, allDay: false, calendar: "x")
+    }
+
+    @Test("«mañana no voy al gym» y variantes piden quitar el gym de mañana")
+    func frases() {
+        for (q, palabra) in [("mañana no voy al gym", "gym"), ("ya mañana no voy a ir al gimnasio", "gimnasio"), ("quita el gym de mañana", "gym"),
+                             ("borra el gym de mañana, solo ese día, no de los días futuros", "gym"), ("cancela la reunión del viernes", "reunion"),
+                             ("señor, mañana no voy a ir al gym entonces quítalo de ese día", "gym")] {
+            guard let r = EventTalk.removal(q, now: ahora) else { Issue.record("«\(q)» debía pedir quitar algo"); continue }
+            #expect(r.words.contains(palabra), "«\(q)» → \(r.words)")
+            #expect(Calendar.current.component(.day, from: r.day) == (q.contains("viernes") ? 20 : 20), "«\(q)»")
+        }
+    }
+
+    @Test("el router lo manda a la tarjeta de quitar")
+    func router() {
+        guard case .removeEvent(let r) = Router.decide("mañana no voy al gym", now: ahora) else { Issue.record("debía ser quitar un evento: \(Router.decide("mañana no voy al gym", now: ahora))"); return }
+        #expect(r.words == ["gym"])
+    }
+
+    @Test("tareas, preguntas y frases sin día NO quitan nada")
+    func noQuita() {
+        for q in ["borra la tarea de mañana", "mañana tengo gym", "no voy a pagar eso", "cancela a Claude", "¿mañana voy al gym?", "quita el volumen", "no voy a ir"] {
+            if case .removeEvent = Router.decide(q, now: ahora) { Issue.record("«\(q)» no debe quitar un evento") }
+        }
+    }
+
+    @Test("solo coincide el evento de ESE día (no el de hoy ni otros)")
+    func soloEseDia() {
+        let eventos = [ev("a", "Gym - Pechito", day: 19, 20, 22), ev("b", "Gym - Espaldiña", day: 20, 9, 11), ev("c", "Ética", day: 20, 13, 14)]
+        let hits = EventTalk.match(RemovalRequest(day: Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 20))!, words: ["gym"]), events: eventos)
+        #expect(hits.map(\.id) == ["b"])
+        let gimnasio = EventTalk.match(RemovalRequest(day: Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 20))!, words: ["gimnasio"]), events: eventos)
+        #expect(gimnasio.map(\.id) == ["b"])          // «gimnasio» = «gym»
+    }
+
+    @Test("la tarjeta dice que solo quita ese día")
+    func tarjeta() {
+        let p = Proposal.removeEvent(ev("b", "Gym - Espaldiña", day: 20, 9, 11))
+        #expect(p.headline == "Quitar del Calendario solo ese día" && p.rid == "b" && p.command.isEmpty)
+        #expect(p.lines[0] == "«Gym - Espaldiña»" && p.lines[1].hasPrefix("Solo ") && p.lines[1].hasSuffix("9 a 11 de la mañana"))
+        #expect(p.lines[2] == "Los demás días no se tocan.")
+    }
+
+    @Test("el modelo no puede afirmar que ya quitó algo")
+    func sinMentir() {
+        #expect(Intent.claimsAction("Ya quité el gym de mañana, señor."))
+        #expect(Intent.claimsAction("El evento ha sido cancelado."))
+    }
+}
+
 @Suite("Jarvis no afirma lo que no hizo")
 struct SinMentirTests {
     @Test("las dos mentiras reales de las capturas se descartan")

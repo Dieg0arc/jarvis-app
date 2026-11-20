@@ -2,8 +2,8 @@ import EventKit
 import Foundation
 import JarvisCore
 
-/// Lee los eventos de un día con EventKit. Escribe UNA sola cosa: un evento nuevo, cuando confirmas su tarjeta (`createEvent`).
-/// Nunca borra ni cambia un evento que ya existe.
+/// Lee los eventos de un día con EventKit. Solo escribe DOS cosas, y solo cuando confirmas su tarjeta: crear un evento nuevo
+/// (`createEvent`) y quitar UNA ocurrencia de un evento (`removeOccurrence`, solo ese día). No cambia ni borra nada más.
 @MainActor
 final class CalendarStore: ObservableObject {
     @Published var events: [CalEvent] = []
@@ -40,6 +40,23 @@ final class CalendarStore: ObservableObject {
         do { try store.save(ev, span: .thisEvent) } catch { return (false, "No se pudo guardar: \(error.localizedDescription)") }
         await load()
         return (true, "Evento creado en «\(target.title)»")
+    }
+
+    /// Quita UNA sola ocurrencia de un evento (`span: .thisEvent`): si es una serie (el gym de todos los viernes), los demás días siguen
+    /// igual. Solo se llama con el clic de Diego en la tarjeta «Quitar del Calendario solo ese día». Es lo único que Jarvis borra.
+    func removeOccurrence(id: String, start: Date) async -> (ok: Bool, text: String) {
+        guard await requestAccess() else { return (false, "No tengo permiso para cambiar su Calendario.") }
+        let cal = Calendar.current
+        let from = cal.startOfDay(for: start)
+        guard let to = cal.date(byAdding: .day, value: 1, to: from) else { return (false, "No pude calcular el día.") }
+        let found = store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: nil))
+            .first { $0.eventIdentifier == id && abs($0.startDate.timeIntervalSince(start)) < 60 }
+        guard let ev = found else { return (false, "No lo encontré (quizá ya lo quitó).") }
+        guard ev.calendar.allowsContentModifications else { return (false, "Ese calendario no me deja cambiarlo (es de solo lectura).") }
+        let name = ev.title ?? "Evento"
+        do { try store.remove(ev, span: .thisEvent, commit: true) } catch { return (false, "No se pudo quitar: \(error.localizedDescription)") }
+        await load()
+        return (true, "Quité «\(name)» solo de ese día")
     }
 
     /// Carga los eventos del día indicado (por defecto, hoy).

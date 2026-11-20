@@ -11,7 +11,7 @@ public enum ProposalStatus: Hashable {
 }
 
 public struct Proposal: Hashable {
-    public enum Kind: String, Hashable { case create, complete, update, expense, budget, event }
+    public enum Kind: String, Hashable { case create, complete, update, expense, budget, event, removeEvent }
 
     public var kind: Kind
     public var rid: String = ""          // identificador de la tarea (complete / update)
@@ -38,6 +38,13 @@ public struct Proposal: Hashable {
         return p
     }
 
+    /// «Quitar de ese día»: quita UNA sola vez de un evento (los demás días de una serie no se tocan). Solo con tu clic.
+    public static func removeEvent(_ e: CalEvent) -> Proposal {
+        var p = Proposal(kind: .removeEvent)
+        p.rid = e.id; p.title = e.title; p.start = e.start; p.end = e.end
+        return p
+    }
+
     /// «Anotar gasto»: nada se guarda hasta que confirmes la tarjeta.
     public static func expense(_ d: ExpenseDraft) -> Proposal {
         var p = Proposal(kind: .expense)
@@ -54,7 +61,7 @@ public struct Proposal: Hashable {
     /// La orden que entiende reminders_write.py. Solo la usa la app cuando confirmas.
     public var command: [String: Any] {
         switch kind {
-        case .expense, .budget, .event:
+        case .expense, .budget, .event, .removeEvent:
             return [:]       // no es una orden de Recordatorios: lo guarda GastoStore (gastos) o CalendarStore (evento) al confirmar
         case .create:
             var c: [String: Any] = ["action": "create", "list": list, "title": title ?? ""]
@@ -82,6 +89,7 @@ public struct Proposal: Hashable {
         case .expense: return "Anotar un gasto"
         case .budget: return "Definir presupuesto mensual"
         case .event: return "Crear evento en el Calendario"
+        case .removeEvent: return "Quitar del Calendario solo ese día"
         }
     }
 
@@ -117,12 +125,20 @@ public struct Proposal: Hashable {
                 out.append(Proposal.day(s).prefix(1).uppercased() + Proposal.day(s).dropFirst() + " · " + SpokenTime.say(rangeFrom: m(s), to: m(e)))
             }
             if let clash = notes, !clash.isEmpty { out.append("Ojo: \(clash)") }
+        case .removeEvent:
+            out.append("«\(title ?? "Evento")»")
+            if let s = start, let e = end {
+                let cal = Calendar.current
+                let m: (Date) -> Int = { cal.component(.hour, from: $0) * 60 + cal.component(.minute, from: $0) }
+                out.append("Solo " + Proposal.day(s) + " · " + SpokenTime.say(rangeFrom: m(s), to: m(e)))
+            }
+            out.append("Los demás días no se tocan.")
         }
         return out
     }
 
     /// «hoy», «ayer» o «jueves 19 de noviembre».
-    static func day(_ d: Date, now: Date = Date()) -> String {
+    public static func day(_ d: Date, now: Date = Date()) -> String {
         let cal = Calendar.current
         if cal.isDate(d, inSameDayAs: now) { return "hoy" }
         if let y = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(d, inSameDayAs: y) { return "ayer" }

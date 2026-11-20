@@ -39,6 +39,9 @@ public enum Intent {
         "esta programado", "esta agendado", "esta creado", "ha sido programado", "ha sido agendado", "ha sido creado", "quedo programado",
         "quedo agendado", "he programado", "he agendado", "ya programe", "ya agende", "lo programe", "lo agende", "ya lo programe", "ya lo agende",
         "lo he creado", "lo he agregado", "lo he programado", "evento creado", "evento agregado", "listo, el evento",
+        "ya quite", "ya lo quite", "lo quite", "he quitado", "he borrado", "he eliminado", "ya lo borre", "ya lo elimine", "ya cancele",
+        "he cancelado", "lo cancele", "quedo cancelado", "ha sido cancelado", "ha sido eliminado", "ha sido borrado", "estoy quitando",
+        "estoy borrando", "estoy eliminando", "estoy cancelando",
     ]
 
     public static func claimsAction(_ reply: String) -> Bool {

@@ -258,6 +258,7 @@ enum SondaTest {
             case .dropped: print("   → dijiste que NO: lo acepta y no hace nada («Entendido, señor. No lo hago.»)")
             case .createEvent(let d): print("   → TARJETA «Crear evento»: «\(d.title)» \(d.start) → \(d.end) (se crea solo con tu clic)")
             case .askEvent(let q): print("   → pregunta lo que falta del evento: «\(q.prefix(60))»")
+            case .removeEvent(let r): print("   → TARJETA «Quitar solo ese día» de lo que se parezca a \(r.words) el \(r.day) (se quita solo con tu clic)")
             case .runCommand(let c): print("   → muestra el comando «\(c.command)» y espera tu sí (\(c.inWarp ? "en Warp" : "en segundo plano"))")
             case .projectsInfo(let t): print("   → dice qué proyectos tiene guardados: «\(t.prefix(100))»")
             case .askProjectName: print("   → pegó rutas sin decir el nombre: pregunta cómo se llama el proyecto")

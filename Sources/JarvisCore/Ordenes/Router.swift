@@ -55,6 +55,8 @@ public enum Router {
         case createEvent(EventDraft)
         /// Pidió un evento pero falta el día, la hora o ambos: se le pregunta (texto ya armado).
         case askEvent(String)
+        /// «Mañana no voy al gym» / «quita el gym de mañana»: tarjeta para quitar ESE evento solo de ese día (los demás días no se tocan).
+        case removeEvent(RemovalRequest)
         /// «Ejecuta el comando npm test en Fingest»: se muestra tal cual y se corre solo con tu sí.
         case runCommand(CommandRequest)
         /// Pegó rutas o enlaces hablando de «el proyecto», pero no dijo cómo se llama: se lo pregunta (no adivina un nombre).
@@ -190,6 +192,8 @@ public enum Router {
             case .needsInfo(let ask): return .askEvent(ask)
             }
         }
+        // Quitar algo de UN día («mañana no voy al gym»): tarjeta con tu clic; solo ese día. Antes de los demás «borra / cancela».
+        if !isQuestion || isPolite, let removal = EventTalk.removal(text, now: now) { return .removeEvent(removal) }
 
         // 3) Crear una tarea: SOLO si lo pides explícito
         if (createCue(t, w) || scheduleCue(t, w)) && !isQuestion {

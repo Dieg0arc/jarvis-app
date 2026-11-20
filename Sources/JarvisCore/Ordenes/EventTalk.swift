@@ -11,6 +11,13 @@ public struct EventDraft: Equatable, Sendable {
     }
 }
 
+/// Quitar algo de UN día: el día y las palabras que dijiste para reconocerlo («gym»).
+public struct RemovalRequest: Equatable, Sendable {
+    public let day: Date
+    public let words: [String]
+    public init(day: Date, words: [String]) { self.day = day; self.words = words }
+}
+
 /// «Necesito que crees un evento en mi calendario para mañana de nueve a 10 de la mañana que se llame aeropuerto».
 ///
 /// Lo entiende el CÓDIGO (día, hora de inicio y de fin, nombre), no el modelo: un modelo pequeño inventa («Estoy creando el evento
@@ -65,7 +72,7 @@ public enum EventTalk {
     }
 
     /// Día: «mañana», «el viernes», «el 25 de noviembre».
-    static func day(_ text: String, now: Date, calendar cal: Calendar) -> Date? {
+    public static func day(_ text: String, now: Date, calendar cal: Calendar = .current) -> Date? {
         if let d = Intent.namedDay(text, now: now) { return d }
         let f = Intent.fold(text).lowercased()
         guard let re = try? NSRegularExpression(pattern: #"\b(\d{1,2})\s+de\s+(enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\b"#),
@@ -139,6 +146,52 @@ public enum EventTalk {
         }
         for w in words { if let n = nouns[w] { return n } }
         return "Evento"
+    }
+
+    // MARK: Quitar un evento de UN solo día («mañana no voy al gym», «quita el gym de mañana»)
+
+    private static let removeVerbs: Set<String> = [
+        "quita", "quitar", "quitame", "quitalo", "quitala", "borra", "borrar", "borrame", "borralo", "borrala", "elimina", "eliminar",
+        "eliminalo", "eliminala", "cancela", "cancelar", "cancelame", "cancelalo", "cancelala", "saca", "sacar", "sacalo", "sacala",
+    ]
+    private static let removeStop: Set<String> = [
+        "no", "voy", "ir", "iré", "ire", "asistir", "puedo", "el", "la", "los", "las", "al", "del", "de", "mi", "mis", "para", "en", "por", "favor",
+        "hoy", "manana", "pasado", "lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo", "que", "quiero", "necesito",
+        "jarvis", "dia", "solo", "ese", "este", "esa", "esta", "evento", "eventos", "agenda", "calendario", "senor", "pero", "demas",
+        "otros", "ya", "me", "se", "lo", "un", "una", "con", "y", "o", "a", "tengo", "hay", "entonces", "bueno", "mejor", "dias", "futuros",
+    ]
+
+    /// «Mañana no voy al gym» / «quita el gym de mañana» / «cancela la reunión del viernes»: quitar algo de UN día. Hace falta el día.
+    public static func removal(_ text: String, now: Date, calendar cal: Calendar = .current) -> RemovalRequest? {
+        let words = MorningRoutine.words(text)
+        if words.contains("tarea") || words.contains("tareas") || words.contains("recordatorio") || words.contains("recordatorios") { return nil }
+        let spaced = " " + words.joined(separator: " ") + " "
+        let wontGo = ["no voy a ir", "no voy a", "no voy al", "no voy a la", "no voy", "no puedo ir", "no voy a asistir", "no asistire"].contains { spaced.contains(" \($0) ") }
+        guard words.contains(where: { removeVerbs.contains($0) }) || wontGo else { return nil }
+        guard let day = day(text, now: now, calendar: cal) else { return nil }
+        let key = words.filter { !removeVerbs.contains($0) && !removeStop.contains($0) && $0.count >= 3 && Int($0) == nil }
+        guard !key.isEmpty else { return nil }
+        return RemovalRequest(day: day, words: key)
+    }
+
+    /// Los eventos con hora de ese día, en orden.
+    public static func events(on day: Date, in events: [CalEvent], calendar cal: Calendar = .current) -> [CalEvent] {
+        let start = cal.startOfDay(for: day)
+        guard let next = cal.date(byAdding: .day, value: 1, to: start) else { return [] }
+        return events.filter { !$0.allDay && $0.start < next && $0.end > start }.sorted { $0.start < $1.start }
+    }
+
+    /// Los eventos de ese día cuyo nombre se parece a lo que dijiste («gym» → «Gym - Espaldiña»; «gimnasio» también).
+    public static func match(_ request: RemovalRequest, events all: [CalEvent], calendar cal: Calendar = .current) -> [CalEvent] {
+        let events = Self.events(on: request.day, in: all, calendar: cal)
+        let synonyms: [String: [String]] = [
+            "gym": ["gym", "gimnasio"], "gimnasio": ["gym", "gimnasio"], "gimnasia": ["gym", "gimnasio"],
+            "entrenamiento": ["gym", "gimnasio", "entrenamiento"], "entreno": ["gym", "gimnasio", "entrenamiento"],
+        ]
+        return events.filter { e in
+            let title = Intent.fold(e.title).lowercased()
+            return request.words.contains { w in (synonyms[w] ?? [w]).contains { title.contains($0) } }
+        }
     }
 
     public static let askBoth = "¿Qué día y a qué hora, señor? Por ejemplo: «crea un evento mañana de 9 a 10 de la mañana que se llame aeropuerto»."

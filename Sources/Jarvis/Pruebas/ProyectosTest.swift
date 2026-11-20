@@ -312,6 +312,21 @@ enum ProyectosTest {
         try? await Task.sleep(nanoseconds: 2_500_000_000)
         let resumen = m.chat.last?.text ?? ""
         check(!resumen.contains("Buenas") && !resumen.contains("Preparando"), "«qué tengo para hoy» responde directo, sin volver a saludar: «\(resumen.prefix(60))»")
+
+        print("\n== Quitar el gym SOLO de mañana: tarjeta, y solo con tu clic (simulado) ==")
+        r = await decir("mañana no voy al gym")
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        if let card = m.chat.last?.proposal, card.kind == .removeEvent {
+            check(RoutineConfig.abiertoEnPruebas.isEmpty && card.lines.last == "Los demás días no se tocan.", "tarjeta «\(card.lines.joined(separator: " | "))» y todavía NO se quitó nada")
+            if let msg = m.chat.last { m.confirm(msg) }
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            check(RoutineConfig.abiertoEnPruebas.count == 1 && RoutineConfig.abiertoEnPruebas[0].hasPrefix("quitar:"), "al confirmar se quita ese evento (simulado): \(RoutineConfig.abiertoEnPruebas)")
+        } else {
+            let t = m.chat.last?.text ?? ""
+            check(t.contains("No veo nada") || t.contains("No encuentro") || t.contains("¿Cuál"), "sin un gym mañana en tu calendario: lo dice sin inventar: «\(t.prefix(80))»")
+        }
+        r = await decir("borra la tarea de mañana")
+        check(m.chat.last?.proposal == nil && r.texto.contains("No puedo borrar tareas"), "borrar TAREAS sigue sin poder: «\(r.texto.prefix(50))»")
         r = await decir("abre zzqqxx")
         check(r.texto.contains("No encontré una app"), "si no existe lo dice: «\(r.texto)»")
         r = await decir("ejecuta el comando echo hola en Fingest")

@@ -29,6 +29,8 @@ extension AppModel {
             finish(r.ok, r.text)
         case .event:
             confirmEvent(p, done: finish)   // Calendario: solo agrega un evento nuevo, y solo aquí, con tu clic
+        case .removeEvent:
+            confirmRemoval(p, done: finish) // Calendario: quita UNA ocurrencia (solo ese día), y solo aquí, con tu clic
         }
     }
 
@@ -149,7 +151,10 @@ extension AppModel {
         }
 
         // Borrar nunca se hace: se responde directo.
-        if Intent.isDelete(q) {
+        // (Salvo «quita el gym de mañana»: quitar UN evento de UN día es lo único que se puede, con tarjeta y tu clic.)
+        var removingEvent = false
+        if case .removeEvent = route { removingEvent = true }
+        if Intent.isDelete(q), !removingEvent {
             say("No puedo borrar tareas, señor. Sí puedo marcarlas como completadas, o puede borrarlas usted en Recordatorios.")
             return
         }
@@ -170,7 +175,7 @@ extension AppModel {
         // Va antes de la libreta, que también habla de «cuánto gasto» (pero de tus cobros fijos).
         var spendingRoute = false
         switch route {
-        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .openWeb, .dropped, .createEvent, .askEvent, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop, .ultron, .news, .newsAsk: spendingRoute = true
+        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .openWeb, .dropped, .createEvent, .askEvent, .removeEvent, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop, .ultron, .news, .newsAsk: spendingRoute = true
         default: break
         }
         if !spendingRoute, handleExpenses(q, say: say) { return }
@@ -181,7 +186,7 @@ extension AppModel {
         if case .news = route { opensSomething = true }
         if case .newsAsk = route { opensSomething = true }      // «novedades del gym» no es «¿qué me toca en el gym?»
         switch route {                                          // tus proyectos tampoco son preguntas de la libreta
-        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .openWeb, .dropped, .createEvent, .askEvent, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
+        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .openWeb, .dropped, .createEvent, .askEvent, .removeEvent, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
         default: break
         }
         if !opensSomething, let book = liveLife, let a = LifeAnswers.answer(q, now: now, book: book) {
@@ -259,6 +264,13 @@ extension AppModel {
             }
         case .askEvent(let ask):
             say(ask)
+        case .removeEvent(let request):
+            // «Mañana no voy al gym»: tarjeta «Quitar solo ese día». Se quita SOLO con tu clic, y solo ese día (los demás no se tocan).
+            Task { @MainActor in
+                let r = await removalReply(request)
+                if let card = r.card { chat.append(ChatMessage(role: .assistant, text: "", proposal: card)) }
+                else if let text = r.text { say(text) }
+            }
         case .runCommand(let req):
             say(offerCommand(req))
         case .projectsInfo(let text):
