@@ -23,22 +23,26 @@ struct GastosPanel: View {
             let days = ExpenseStats.lastDays(14, book.gastos, now: now)
             VStack(alignment: .leading, spacing: 14) {
                 header(now: now, book: book)
+                    .staggered(0)
                 kpis(stats, budget: book.presupuesto)
                     .frame(height: 104 * uiScale)
+                    .staggered(1)
                 HStack(spacing: 16) {
                     SpendChartCard(stats: stats, budget: book.presupuesto)
                     CategoryCard(stats: stats)
-                        .frame(width: 320 * uiScale)
+                        .frame(width: 280 * uiScale)
                 }
                 .frame(maxHeight: .infinity)
+                .staggered(2)
                 HStack(spacing: 16) {
                     MovementsCard(gastos: book.gastos)
                     LastDaysCard(days: days)
-                        .frame(width: 320 * uiScale)
+                        .frame(width: 280 * uiScale)
                     insightsCard(book: book, now: now)
-                        .frame(width: 320 * uiScale)
+                        .frame(width: 280 * uiScale)
                 }
                 .frame(height: 300 * uiScale)
+                .staggered(3)
             }
         }
     }
@@ -53,6 +57,7 @@ struct GastosPanel: View {
     }
 
     private func kpis(_ s: MonthStats, budget: Int?) -> some View {
+        let pesos: (Double) -> String = { Pesos.format(Int($0)) }
         var projNote = "a este ritmo, al cierre del mes"
         var projColor = Theme.textDim
         if let b = budget, b > 0 {
@@ -60,9 +65,12 @@ struct GastosPanel: View {
             projColor = s.projection > b ? Theme.red : Theme.green
         }
         return HStack(spacing: 16) {
-            KPICard(title: "Gastado este mes", value: Pesos.format(s.total), note: s.count == 1 ? "1 movimiento" : "\(s.count) movimientos")
-            KPICard(title: "Gasto de hoy", value: Pesos.format(s.today), note: s.count > 0 ? "promedio diario \(Pesos.format(s.average))" : "nada anotado todavía")
-            KPICard(title: "Proyección del mes", value: s.count > 0 ? Pesos.format(s.projection) : "—", note: projNote, noteColor: projColor)
+            KPICard(title: "Gastado este mes", value: Pesos.format(s.total), amount: Double(s.total), format: pesos,
+                    note: s.count == 1 ? "1 movimiento" : "\(s.count) movimientos")
+            KPICard(title: "Gasto de hoy", value: Pesos.format(s.today), amount: Double(s.today), format: pesos,
+                    note: s.count > 0 ? "promedio diario \(Pesos.format(s.average))" : "nada anotado todavía")
+            KPICard(title: "Proyección del mes", value: s.count > 0 ? Pesos.format(s.projection) : "—",
+                    amount: s.count > 0 ? Double(s.projection) : nil, format: pesos, note: projNote, noteColor: projColor)
             if let cap = s.dailyCap(budget: budget) {
                 KPICard(title: "Tope diario desde mañana", value: Pesos.format(cap), note: "para no pasar de \(Pesos.format(budget ?? 0))")
             } else {
@@ -93,6 +101,9 @@ struct GastosPanel: View {
 /// Barras de los últimos 14 días; hoy en blanco.
 struct LastDaysCard: View {
     let days: [Int]
+    /// Las barras «suben» de izquierda a derecha al aparecer.
+    @State private var reveal: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         DashCard {
@@ -117,6 +128,13 @@ struct LastDaysCard: View {
                         }
                     }
                     .padding(.top, 8)
+                    .mask(alignment: .leading) {
+                        GeometryReader { g in Rectangle().frame(width: g.size.width * reveal) }
+                    }
+                    .onAppear {
+                        guard reveal == 0 else { return }
+                        if reduceMotion { reveal = 1 } else { withAnimation(.easeInOut(duration: 1.0).delay(0.55)) { reveal = 1 } }
+                    }
                     .accessibilityLabel("Gasto de cada uno de los últimos 14 días; el más alto fue \(Pesos.format(peak))")
                 } else {
                     EmptyHint(text: "Sin movimientos en los últimos 14 días.")

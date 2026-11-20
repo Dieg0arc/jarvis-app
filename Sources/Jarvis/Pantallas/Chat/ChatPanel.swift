@@ -47,13 +47,13 @@ struct ChatPanel: View {
         GlassCard {
             VStack(spacing: 0) {
                 HStack(spacing: 12) {
-                    OrbView(state: orbState, compact: true, meter: voice.meter)
-                        .frame(width: 46, height: 46)
-                        .contentShape(Circle())
-                        .onTapGesture { onToggleVoice() }
-                        .help(voice.active ? "Apagar el micrófono" : "Tocar para hablarle a Jarvis")
-                        .accessibilityLabel("Cerebro de Jarvis")
-                        .accessibilityAddTraits(.isButton)
+                    // La neurona ya está fija a la izquierda: aquí solo un icono, como en Tareas y Agenda.
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.green.opacity(0.16))
+                        Image(systemName: "bubble.left.and.bubble.right").jfont(15, .semibold).foregroundStyle(Theme.green)
+                    }
+                    .frame(width: 34, height: 34)
+                    .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Charla")
                             .jfont(17, .semibold)

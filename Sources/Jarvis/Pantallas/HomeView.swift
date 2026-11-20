@@ -3,17 +3,15 @@ import JarvisCore
 
 // MARK: - Inicio (variante «Oscuro · neurona híbrida»)
 //
-// A la izquierda, la neurona (tocarla enciende o apaga el micrófono), lo que Jarvis dice o propone y donde le escribes.
-// A la derecha, tu día en números: gasto del mes, de hoy, tareas y agenda; la gráfica del mes, las categorías y lo que Jarvis nota.
+// La neurona vive aparte (NeuronCard, fija a la izquierda en todas las pantallas). Aquí va tu día en números:
+// saludo, gasto del mes y de hoy, tareas y agenda; la gráfica del mes, las categorías y lo que Jarvis nota.
 // Todo sale de datos reales (tareas, agenda, gastos.json); sin datos, cada tarjeta explica cómo empezar.
+// Las tarjetas entran en cascada y los números cuentan hasta su valor.
 
 struct HomeView: View {
     @ObservedObject var model: AppModel
     @Binding var module: Module
     @Environment(\.uiScale) private var uiScale
-
-    private var jarvis: JarvisClient { model.jarvis }
-    private var voice: VoiceService { model.voice }
 
     private static let longDay: DateFormatter = {
         let f = DateFormatter()
@@ -41,23 +39,20 @@ struct HomeView: View {
             let stats = ExpenseStats.month(book.gastos, now: now)
             VStack(alignment: .leading, spacing: 14) {
                 header(now)
-                HStack(alignment: .top, spacing: 16) {
-                    neuronCard
-                        .frame(width: 300 * uiScale)
-                    VStack(spacing: 16) {
-                        kpiRow(stats, now: now)
-                            .frame(height: 104 * uiScale)
-                        HStack(spacing: 16) {
-                            SpendChartCard(stats: stats, budget: book.presupuesto)
-                            CategoryCard(stats: stats)
-                                .frame(width: 300 * uiScale)
-                        }
-                        .frame(maxHeight: .infinity)
-                        bottomRow(book: book, now: now)
-                            .frame(height: 176 * uiScale)
-                    }
+                    .staggered(0)
+                kpiRow(stats, now: now)
+                    .frame(height: 104 * uiScale)
+                    .staggered(1)
+                HStack(spacing: 16) {
+                    SpendChartCard(stats: stats, budget: book.presupuesto)
+                    CategoryCard(stats: stats)
+                        .frame(width: 280 * uiScale)
                 }
                 .frame(maxHeight: .infinity)
+                .staggered(2)
+                bottomRow(book: book, now: now)
+                    .frame(height: 176 * uiScale)
+                    .staggered(3)
             }
         }
     }
@@ -69,116 +64,9 @@ struct HomeView: View {
         let greeting = hour >= 5 && hour < 12 ? "Buenos días" : (hour >= 12 && hour < 20 ? "Buenas tardes" : "Buenas noches")
         let day = Self.longDay.string(from: now)
         return VStack(alignment: .leading, spacing: 4) {
-            Text("\(greeting), señor").jfont(34, .medium).foregroundStyle(Theme.text)
+            Text("\(greeting), señor").jfont(30, .medium).foregroundStyle(Theme.text)
             Text("\(day.prefix(1).uppercased() + day.dropFirst()) · así va su mes").jfont(14).foregroundStyle(Theme.textDim)
         }
-    }
-
-    // MARK: La neurona
-
-    private var neuronCard: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("JARVIS").jfont(11, .semibold).tracking(3).foregroundStyle(Color.white.opacity(0.7))
-                Spacer()
-                HStack(spacing: 6) {
-                    Circle().fill(jarvis.online ? Color.white : Theme.red).frame(width: 6, height: 6)
-                    Text(jarvis.online ? "En línea" : "Apagado").jfont(12).foregroundStyle(Color.white.opacity(0.7))
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-
-            NeuronView(state: model.orbState, meter: voice.meter)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .frame(minHeight: 190)
-                .contentShape(Rectangle())
-                .onTapGesture { model.toggleVoice() }
-                .onHover { inside in
-                    if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
-                }
-                .help(voice.active ? "Apagar el micrófono" : "Tocar para hablarle a Jarvis")
-                .accessibilityElement()
-                .accessibilityLabel("Neurona de Jarvis, \(model.orbCaption.lowercased())")
-                .accessibilityHint(voice.active ? "Apaga el micrófono" : "Enciende el micrófono para hablarle")
-                .accessibilityAddTraits(.isButton)
-
-            VStack(spacing: 8) {
-                HStack(spacing: 8) {
-                    if voice.active {
-                        Image(systemName: "mic.fill").jfont(11).symbolEffect(.pulse, isActive: voice.hearing)
-                    }
-                    Text(model.orbCaption).jfont(12, .medium).tracking(3)
-                }
-                .foregroundStyle(jarvis.online ? Color.white : Theme.red.opacity(0.9))
-                reply
-            }
-            .padding(.horizontal, 16)
-            .frame(minHeight: 112, alignment: .top)
-
-            input
-                .padding(16)
-        }
-        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(hex: 0x0B0E13)))
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Color.white.opacity(0.07), lineWidth: 1))
-    }
-
-    /// Lo último que dijo Jarvis, una propuesta para confirmar, o cómo empezar. La conversación completa está en «Charla».
-    @ViewBuilder
-    private var reply: some View {
-        if let last = model.chat.last, last.role == .assistant {
-            if last.proposal != nil {
-                ProposalCard(message: last, onConfirm: model.confirm, onCancel: model.cancel, compact: true)
-            } else {
-                VStack(spacing: 6) {
-                    Text(markdown(last.text.components(separatedBy: "\n\n").first ?? last.text))
-                        .jfont(13)
-                        .foregroundStyle(Color.white.opacity(0.88))
-                        .lineLimit(4)
-                        .multilineTextAlignment(.center)
-                    if last.text.count > 170 || last.text.contains("\n\n") {
-                        Button("Ver todo") { withAnimation { module = .chat } }
-                            .buttonStyle(.plain)
-                            .jfont(12, .medium)
-                            .foregroundStyle(Color.white.opacity(0.7))
-                    }
-                }
-            }
-        } else if jarvis.thinking {
-            Text("Pensando…").jfont(13).foregroundStyle(Color.white.opacity(0.7))
-        } else {
-            Text(model.orbHint.isEmpty ? "Dime «gasté 38 mil en almuerzo» y lo anoto." : model.orbHint)
-                .jfont(13)
-                .foregroundStyle(voice.ignoredLine != nil && !voice.hearing ? Theme.amber : Color.white.opacity(0.6))
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
-        }
-    }
-
-    private var input: some View {
-        HStack(spacing: 8) {
-            TextField(jarvis.online ? "Pregunta o pide algo…" : "Jarvis está apagado", text: $model.input)
-                .textFieldStyle(.plain)
-                .jfont(14)
-                .foregroundStyle(Color.white)
-                .disabled(!jarvis.online)
-                .onSubmit(model.send)
-            Button(action: model.send) {
-                Image(systemName: "arrow.up")
-                    .jfont(13, .bold)
-                    .foregroundStyle(Theme.onInk)
-                    .frame(width: 32 * uiScale, height: 32 * uiScale)
-                    .background(Circle().fill(Color.white))
-            }
-            .buttonStyle(.plain)
-            .disabled(!jarvis.online || jarvis.thinking || model.input.trimmingCharacters(in: .whitespaces).isEmpty)
-            .opacity(model.input.trimmingCharacters(in: .whitespaces).isEmpty ? 0.35 : 1)
-            .accessibilityLabel("Enviar")
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 6)
-        .frame(height: 46 * uiScale)
-        .background(Capsule().fill(Color.white.opacity(0.08)))
     }
 
     // MARK: Tarjetas de números
@@ -198,20 +86,22 @@ struct HomeView: View {
             change = pct == 0 ? "Igual que el mes pasado" : "\(ch > 0 ? "↑" : "↓") \(pct) % vs el mes pasado"
             changeColor = ch > 0 ? Theme.red : Theme.green
         }
+        let pesos: (Double) -> String = { Pesos.format(Int($0)) }
 
         return HStack(spacing: 16) {
-            Button { withAnimation { module = .gastos } } label: {
-                KPICard(title: "Gastado en \(month)", value: Pesos.format(stats.total), note: change, noteColor: changeColor)
+            Button { withAnimation(.smooth(duration: 0.4)) { module = .gastos } } label: {
+                KPICard(title: "Gastado en \(month)", value: Pesos.format(stats.total), amount: Double(stats.total), format: pesos, note: change, noteColor: changeColor)
             }
             .buttonStyle(.plain)
             .help("Ver Gastos")
-            KPICard(title: "Gasto de hoy", value: Pesos.format(stats.today),
+            KPICard(title: "Gasto de hoy", value: Pesos.format(stats.today), amount: Double(stats.today), format: pesos,
                     note: stats.count > 0 ? "promedio diario \(Pesos.format(stats.average))" : "nada anotado hoy")
-            Button { withAnimation { module = .tasks } } label: {
-                KPICard(title: "Tareas pendientes", value: "\(pending)", note: t.detail, noteColor: overdue > 0 ? Theme.red : Theme.textDim)
+            Button { withAnimation(.smooth(duration: 0.4)) { module = .tasks } } label: {
+                KPICard(title: "Tareas pendientes", value: "\(pending)", amount: Double(pending), format: { "\(Int($0))" },
+                        note: t.detail, noteColor: overdue > 0 ? Theme.red : Theme.textDim)
             }
             .buttonStyle(.plain)
-            Button { withAnimation { module = .agenda } } label: {
+            Button { withAnimation(.smooth(duration: 0.4)) { module = .agenda } } label: {
                 KPICard(title: "Agenda", value: a.headline, note: a.detail, compactValue: true)
             }
             .buttonStyle(.plain)
@@ -268,7 +158,7 @@ struct HomeView: View {
     }
 
     private func linkTitle(_ title: String, to m: Module) -> some View {
-        Button { withAnimation { module = m } } label: {
+        Button { withAnimation(.smooth(duration: 0.4)) { module = m } } label: {
             HStack {
                 Text(title).jfont(16, .medium).foregroundStyle(Theme.text)
                 Spacer()

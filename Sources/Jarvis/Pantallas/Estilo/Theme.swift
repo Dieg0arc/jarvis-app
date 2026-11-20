@@ -41,8 +41,8 @@ struct GlassCard<Content: View>: View {
     var body: some View {
         content
             .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(LinearGradient(colors: [Color.white.opacity(0.06), Color.white.opacity(0.03)], startPoint: .top, endPoint: .bottom))
+                // Mismo gris que las tarjetas del inicio: así Tareas, Agenda y Charla se ven de la misma familia.
+                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.surface)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 22, style: .continuous)

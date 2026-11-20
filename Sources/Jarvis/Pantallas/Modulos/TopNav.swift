@@ -10,6 +10,8 @@ struct TopNav: View {
     let micOn: Bool
     let onMic: () -> Void
     @Environment(\.uiScale) private var uiScale
+    /// El resaltado blanco se desliza de una opción a otra (en vez de apagarse y encenderse).
+    @Namespace private var pillNS
 
     var body: some View {
         HStack(spacing: 14) {
@@ -47,7 +49,7 @@ struct TopNav: View {
             ForEach(Array(Module.allCases.enumerated()), id: \.element.id) { index, m in
                 let selected = module == m
                 Button {
-                    withAnimation(.easeOut(duration: 0.18)) { module = m }
+                    withAnimation(.spring(response: 0.5, dampingFraction: 0.82)) { module = m }
                 } label: {
                     HStack(spacing: 6) {
                         Text(m.title).jfont(14, .medium)
@@ -59,7 +61,9 @@ struct TopNav: View {
                     .foregroundStyle(selected ? Theme.onInk : Theme.textDim)
                     .padding(.horizontal, 16)
                     .frame(height: 38 * uiScale)
-                    .background(Capsule().fill(selected ? Theme.ink : Color.clear))
+                    .background {
+                        if selected { Capsule().fill(Theme.ink).matchedGeometryEffect(id: "sel", in: pillNS) }
+                    }
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)

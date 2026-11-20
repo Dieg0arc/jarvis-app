@@ -9,13 +9,9 @@ struct ContentView: View {
     @StateObject private var model = AppModel()
     @State private var module: Module = Module(rawValue: ProcessInfo.processInfo.environment["JARVIS_MODULE"] ?? "") ?? .home
 
-    /// Un módulo ocupa toda la pantalla, centrado y con un ancho cómodo de leer.
+    /// Un módulo ocupa todo el espacio a la derecha de la neurona.
     private func moduleBody<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        HStack {
-            Spacer(minLength: 0)
-            content().frame(maxWidth: 900)
-            Spacer(minLength: 0)
-        }
+        content().frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     var body: some View {
@@ -28,31 +24,40 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 TopNav(module: $module, online: model.jarvis.online, overdue: HomeSummary.overdueCount(model.tasks.tasks),
                        micOn: model.voice.active, onMic: model.toggleVoice)
-                Group {
-                    switch module {
-                    case .home:
-                        HomeView(model: model, module: $module)
-                    case .tasks:
-                        moduleBody { TasksPanel(store: model.tasks) }
-                    case .agenda:
-                        moduleBody { AgendaPanel(calendar: model.calendar, tasks: model.tasks.tasks) }
-                    case .chat:
-                        moduleBody {
-                            ChatPanel(jarvis: model.jarvis, voice: model.voice, chat: $model.chat, input: $model.input,
-                                      useData: $model.useData, send: model.send,
-                                      onConfirm: model.confirm, onCancel: model.cancel,
-                                      onBriefing: { Task { await model.runBriefing(waitForTasks: false) } },
-                                      orbState: model.orbState, onToggleVoice: model.toggleVoice)
+                // La neurona queda FIJA a la izquierda en todas las pantallas; solo cambia lo de la derecha, con una entrada suave.
+                HStack(alignment: .top, spacing: 16) {
+                    NeuronCard(model: model, module: $module, compact: module == .chat)
+                        .frame(width: 300 * s)
+                        .frame(maxHeight: .infinity)
+                    Group {
+                        switch module {
+                        case .home:
+                            HomeView(model: model, module: $module)
+                        case .tasks:
+                            moduleBody { TasksPanel(store: model.tasks) }
+                        case .agenda:
+                            moduleBody { AgendaPanel(calendar: model.calendar, tasks: model.tasks.tasks) }
+                        case .chat:
+                            moduleBody {
+                                ChatPanel(jarvis: model.jarvis, voice: model.voice, chat: $model.chat, input: $model.input,
+                                          useData: $model.useData, send: model.send,
+                                          onConfirm: model.confirm, onCancel: model.cancel,
+                                          onBriefing: { Task { await model.runBriefing(waitForTasks: false) } },
+                                          orbState: model.orbState, onToggleVoice: model.toggleVoice)
+                            }
+                        case .gastos:
+                            GastosPanel(model: model)
                         }
-                    case .gastos:
-                        GastosPanel(model: model)
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .id(module)
+                    .transition(.rise)
                 }
                 .padding(.horizontal, 32)
                 .padding(.top, 14)
                 .padding(.bottom, 24)
-                .transition(.opacity)
             }
+            .animation(.smooth(duration: 0.45), value: module)
         }
         .environment(\.uiScale, s)
         }

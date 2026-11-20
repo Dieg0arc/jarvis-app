@@ -16,6 +16,7 @@ struct DashCard<Content: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.surface))
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+            .hoverLift()
     }
 }
 
@@ -23,21 +24,41 @@ struct DashCard<Content: View>: View {
 struct KPICard: View {
     let title: String
     let value: String
+    /// Si viene, el número «cuenta» hasta este valor al aparecer y cada vez que cambia.
+    var amount: Double? = nil
+    var format: ((Double) -> String)? = nil
     let note: String
     var noteColor: Color = Theme.textDim
     var compactValue = false
+    @State private var counted = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @ViewBuilder
+    private var valueText: some View {
+        if let amount, let format {
+            CountingText(value: counted || reduceMotion ? amount : 0, format: format)
+                .animation(reduceMotion ? nil : .easeOut(duration: 1.1), value: counted)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.8), value: amount)
+        } else {
+            Text(value)
+        }
+    }
 
     var body: some View {
         DashCard {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).jfont(13).foregroundStyle(Theme.textDim).lineLimit(1)
-                Text(value)
+                valueText
                     .jfont(compactValue ? 20 : 28, .medium)
                     .foregroundStyle(Theme.text)
                     .lineLimit(compactValue ? 2 : 1)
                     .minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
                 Text(note).jfont(12).foregroundStyle(noteColor).lineLimit(2)
+            }
+            .onAppear {
+                guard !counted else { return }
+                withAnimation(.easeOut(duration: 1.1).delay(0.35)) { counted = true }
             }
         }
         .accessibilityElement(children: .combine)
@@ -50,6 +71,9 @@ struct KPICard: View {
 struct SpendChartCard: View {
     let stats: MonthStats
     let budget: Int?
+    /// 0 → 1: la gráfica se «dibuja» de izquierda a derecha al aparecer.
+    @State private var reveal: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var hasData: Bool { stats.total > 0 }
 
@@ -135,6 +159,13 @@ struct SpendChartCard: View {
                 }
             }
         }
+        .mask(alignment: .leading) {
+            GeometryReader { g in Rectangle().frame(width: g.size.width * reveal) }
+        }
+        .onAppear {
+            guard reveal == 0 else { return }
+            if reduceMotion { reveal = 1 } else { withAnimation(.easeInOut(duration: 1.3).delay(0.5)) { reveal = 1 } }
+        }
         .accessibilityLabel("Gasto acumulado del mes: \(Pesos.format(stats.total)) hasta hoy, proyección \(Pesos.format(stats.projection))")
     }
 }
@@ -143,6 +174,9 @@ struct SpendChartCard: View {
 
 struct CategoryCard: View {
     let stats: MonthStats
+    /// Las barras crecen desde cero, una tras otra, al aparecer.
+    @State private var grown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         DashCard {
@@ -161,7 +195,8 @@ struct CategoryCard: View {
                                     ZStack(alignment: .leading) {
                                         Capsule().fill(Theme.surfaceSoft)
                                         Capsule().fill(i == 0 ? Theme.ink : Color.white.opacity(0.28))
-                                            .frame(width: max(4, geo.size.width * Double(c.total) / top))
+                                            .frame(width: grown || reduceMotion ? max(4, geo.size.width * Double(c.total) / top) : 4)
+                                            .animation(reduceMotion ? nil : .spring(response: 0.75, dampingFraction: 0.85).delay(0.35 + Double(i) * 0.08), value: grown)
                                     }
                                 }
                                 .frame(height: 6)
@@ -172,6 +207,7 @@ struct CategoryCard: View {
                         }
                     }
                     .padding(.top, 8)
+                    .onAppear { grown = true }
                 }
             }
         }
