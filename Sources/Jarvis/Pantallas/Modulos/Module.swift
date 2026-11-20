@@ -3,7 +3,7 @@ import JarvisCore
 
 /// Cada módulo es una pantalla aparte; el inicio solo muestra lo esencial.
 enum Module: String, CaseIterable, Identifiable {
-    case home, tasks, agenda, chat, gastos
+    case home, tasks, agenda, gastos, chat
 
     var id: String { rawValue }
 
