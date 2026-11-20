@@ -87,6 +87,52 @@ struct CapturasTests {
     }
 }
 
+@Suite("Lo mismo, pero escrito (sin imágenes)")
+struct TextoEscritoTests {
+    @Test("compras en una sola línea separadas por «;» y también por renglones")
+    func compras() {
+        let uno = TextImport.parse("compras de la tarjeta: 1 nov 02:52 Tienda Uno $3.200; 5 nov 20:08 Cafe Dos Norte $75.540; 7 nov 17:42 Cine Tres $46.000", today: hoy)
+        #expect(uno?.purchases.map(\.merchant) == ["Tienda Uno", "Cafe Dos Norte", "Cine Tres"])
+        #expect(uno?.purchases.map(\.amount) == [3_200, 75_540, 46_000])
+        #expect(uno?.purchases.map(\.day) == [dia(1), dia(5), dia(7)])
+        #expect(uno?.purchases.first?.minutes == 2 * 60 + 52)
+        let dos = TextImport.parse("compras de la tarjeta:\n1 nov 02:52 Tienda Uno $3.200\n5 nov 20:08 Cafe Dos $75.540", today: hoy)
+        #expect(dos?.purchases.count == 2)
+    }
+
+    @Test("«ayer», un día de la semana, sin hora y con comercios con números o asteriscos")
+    func formas() {
+        let r = TextImport.parse("compras de la tarjeta: ayer 20:02 Bold Sa*Exotica $15.500; martes Tienda D1 Armenia Alam $17.480; 17 nov 12:30 Armenia 9900", today: hoy)
+        #expect(r?.purchases.map(\.merchant) == ["Bold Sa*Exotica", "Tienda D1 Armenia Alam", "Armenia"])
+        #expect(r?.purchases.map(\.amount) == [15_500, 17_480, 9_900])
+        #expect(r?.purchases.map(\.day) == [dia(19), dia(17), dia(17)])
+        #expect(r?.purchases[1].minutes == nil)
+    }
+
+    @Test("cajitas y tarjeta, las tres secciones en un mismo mensaje")
+    func tresSecciones() {
+        let t = "mis cajitas: Fondo de emergencia - NO TOCAR $100.122,52; Ahorro metas $100.122,52; Mes $720.525,36 mi tarjeta: deuda $473.670; cupo $1.454.330; corte 28 nov compras de la tarjeta: 1 nov 02:52 Tienda Uno $3.200"
+        let r = TextImport.parse(t, today: hoy)
+        #expect(r?.cajitas.map(\.name) == ["Fondo de emergencia - NO TOCAR", "Ahorro metas", "Mes"])
+        #expect(r?.cajitas.map(\.saldo) == [100_122.52, 100_122.52, 720_525.36])
+        #expect(r?.card == CardSummary(deuda: 473_670, cupo: 1_454_330, corteDia: 28, corteMes: 11))
+        #expect(r?.purchases.count == 1)
+    }
+
+    @Test("lo que no es una lista no se toca: un gasto suelto, una charla, una tarjeta sin dos puntos")
+    func noEsLista() {
+        for q in ["gasté 38 mil en almuerzo", "mi tarjeta es azul", "cuánto debo en la tarjeta", "compras", "hola jarvis", "mi tarjeta: azul"] {
+            #expect(TextImport.parse(q, today: hoy) == nil, "«\(q)»")
+        }
+    }
+
+    @Test("una línea que no entiende se salta, no inventa")
+    func lineaRota() {
+        let r = TextImport.parse("compras de la tarjeta: esto no es una compra; 1 nov 02:52 Tienda Uno $3.200; 99 xyz 10:00 Rara $1.000", today: hoy)
+        #expect(r?.purchases.map(\.merchant) == ["Tienda Uno"])
+    }
+}
+
 @Suite("Juntar capturas que se repiten")
 struct JuntarCapturasTests {
     let cal = Calendar.current

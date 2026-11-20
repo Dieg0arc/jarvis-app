@@ -180,6 +180,109 @@ public enum CaptureReader {
     }
 }
 
+// MARK: - Lo mismo, pero ESCRITO (sin imágenes)
+//
+// «compras de la tarjeta: 1 nov 02:52 Oxxo Foresta Norte $3.200; 5 nov 20:08 Tienda D1 $75.540»
+// «mis cajitas: Fondo de emergencia $100.122,52; Ahorro metas $100.122,52; Mes $720.525,36»
+// «mi tarjeta: deuda $473.670; cupo $1.454.330; corte 28 nov»
+// Se separa con «;» o con renglones (un chat de una sola línea pierde los renglones al pegar, por eso «;» también vale).
+
+public enum TextImport {
+    public struct Result: Equatable {
+        public var purchases: [CardPurchase] = []
+        public var cajitas: [Cajita] = []
+        public var card: CardSummary?
+        public var isEmpty: Bool { purchases.isEmpty && cajitas.isEmpty && card == nil }
+    }
+
+    private enum Section { case purchases, cajitas, card }
+
+    private static let headerRegex = try? NSRegularExpression(
+        pattern: #"(compras\s+(?:de\s+|con\s+)?(?:la\s+)?tarjeta|mis\s+compras|mis\s+cajitas|mis\s+ahorros|cajitas|mi\s+tarjeta(?:\s+de\s+cr[eé]dito)?)\s*:"#,
+        options: [.caseInsensitive])
+
+    private static func section(of header: String) -> Section {
+        let h = CaptureReader.fold(header)
+        if h.contains("compras") { return .purchases }
+        if h.contains("cajita") || h.contains("ahorro") { return .cajitas }
+        return .card
+    }
+
+    /// «3.200» → 3200 · «$ 100.122,52» → 100122,52 · «3200» → 3200.
+    static func number(_ s: String) -> Double? {
+        let t = s.replacingOccurrences(of: "$", with: "").trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty, t.range(of: #"^\d[\d.,]*$"#, options: .regularExpression) != nil else { return nil }
+        return Double(t.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: "."))
+    }
+
+    /// nil si el texto no trae ninguna de las tres secciones (entonces es otra frase, no una lista).
+    public static func parse(_ text: String, today: Date, calendar cal: Calendar = .current) -> Result? {
+        guard let re = headerRegex else { return nil }
+        let ns = text as NSString
+        let heads = re.matches(in: text, range: NSRange(location: 0, length: ns.length))
+        guard !heads.isEmpty else { return nil }
+        var out = Result()
+        for (i, h) in heads.enumerated() {
+            let start = h.range.location + h.range.length
+            let end = i + 1 < heads.count ? heads[i + 1].range.location : ns.length
+            let body = ns.substring(with: NSRange(location: start, length: end - start))
+            let items = body.components(separatedBy: CharacterSet(charactersIn: ";\n")).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+            switch section(of: ns.substring(with: h.range(at: 1))) {
+            case .purchases: out.purchases += purchases(items, today: today, calendar: cal)
+            case .cajitas: out.cajitas += items.compactMap(cajita)
+            case .card: if let c = card(body) { out.card = c }
+            }
+        }
+        return out.isEmpty ? nil : out
+    }
+
+    private static let purchaseRegex = try? NSRegularExpression(
+        pattern: #"^(\d{1,2}\s+[A-Za-zñÑ]{3}\.?|hoy|ayer|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)\s+(?:(\d{1,2}:\d{2})\s+)?(.+?)\s+\$?\s*(\d[\d.,]*)$"#,
+        options: [.caseInsensitive])
+
+    private static func purchases(_ items: [String], today: Date, calendar cal: Calendar) -> [CardPurchase] {
+        var out: [CardPurchase] = []
+        var previous: Date?
+        for item in items {
+            guard let re = purchaseRegex, let m = re.firstMatch(in: item, range: NSRange(item.startIndex..., in: item)) else { continue }
+            func g(_ i: Int) -> String? { Range(m.range(at: i), in: item).map { String(item[$0]) } }
+            guard let when = g(1), let merchant = g(3), let amount = g(4).flatMap(number),
+                  let day = CaptureReader.header(when, today: today, before: previous, calendar: cal) else { continue }
+            previous = day
+            let minutes = g(2).flatMap { t -> Int? in
+                let p = t.split(separator: ":").compactMap { Int($0) }
+                return p.count == 2 ? p[0] * 60 + p[1] : nil
+            }
+            out.append(CardPurchase(merchant: merchant.trimmingCharacters(in: .whitespaces), amount: Int(amount.rounded()), minutes: minutes, day: day, pending: false))
+        }
+        return out
+    }
+
+    private static func cajita(_ item: String) -> Cajita? {
+        guard let re = try? NSRegularExpression(pattern: #"^(.+?)\s+\$?\s*(\d[\d.,]*)$"#),
+              let m = re.firstMatch(in: item, range: NSRange(item.startIndex..., in: item)),
+              let n = Range(m.range(at: 1), in: item), let v = Range(m.range(at: 2), in: item).flatMap({ number(String(item[$0])) }) else { return nil }
+        return Cajita(name: String(item[n]).trimmingCharacters(in: .whitespaces), saldo: v)
+    }
+
+    private static func card(_ body: String) -> CardSummary? {
+        func value(_ key: String) -> Double? {
+            guard let re = try? NSRegularExpression(pattern: key + #"\s*:?\s*\$?\s*(\d[\d.,]*)"#, options: [.caseInsensitive]),
+                  let m = re.firstMatch(in: body, range: NSRange(body.startIndex..., in: body)), let r = Range(m.range(at: 1), in: body) else { return nil }
+            return number(String(body[r]))
+        }
+        guard let deuda = value("deuda") else { return nil }
+        var dia: Int?, mes: Int?
+        let months = ["ene": 1, "feb": 2, "mar": 3, "abr": 4, "may": 5, "jun": 6, "jul": 7, "ago": 8, "sep": 9, "oct": 10, "nov": 11, "dic": 12]
+        if let re = try? NSRegularExpression(pattern: #"corte\s*:?\s*(?:el\s+)?(\d{1,2})\s*(?:de\s+)?([A-Za-z]{3})"#, options: [.caseInsensitive]),
+           let m = re.firstMatch(in: body, range: NSRange(body.startIndex..., in: body)) {
+            dia = Range(m.range(at: 1), in: body).flatMap { Int(body[$0]) }
+            mes = Range(m.range(at: 2), in: body).flatMap { months[String(body[$0]).lowercased()] }
+        }
+        return CardSummary(deuda: deuda, cupo: value("cupo"), corteDia: dia, corteMes: mes)
+    }
+}
+
 // MARK: - Juntar varias capturas (se repiten entre sí) y convertirlas en gastos
 
 public struct ImportResult: Equatable {

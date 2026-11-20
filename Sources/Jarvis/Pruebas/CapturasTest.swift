@@ -8,15 +8,38 @@ import JarvisCore
 enum CapturasTest {
     static func run() async {
         let env = ProcessInfo.processInfo.environment
-        guard let g = env["JARVIS_GASTOS_FILE"], let d = env["JARVIS_DINERO_FILE"], !g.contains("openjarvis-local"), !d.contains("openjarvis-local"),
-              let files = env["JARVIS_CAPTURAS"] else {
-            print("Faltan JARVIS_CAPTURAS=a.png:b.png y las rutas de prueba JARVIS_GASTOS_FILE / JARVIS_DINERO_FILE (fuera de openjarvis-local).")
+        guard let g = env["JARVIS_GASTOS_FILE"], let d = env["JARVIS_DINERO_FILE"], !g.contains("openjarvis-local"), !d.contains("openjarvis-local") else {
+            print("Faltan las rutas de prueba JARVIS_GASTOS_FILE / JARVIS_DINERO_FILE (fuera de openjarvis-local).")
             return
         }
         try? FileManager.default.removeItem(atPath: g)
         try? FileManager.default.removeItem(atPath: d)
         let check = SondaTest.check
         let m = AppModel()
+        // JARVIS_TEXTOS=/ruta/mensajes.txt: los mismos pasos, pero ESCRIBIENDO los mensajes (uno por renglón) en el chat.
+        if let textos = env["JARVIS_TEXTOS"], let raw = try? String(contentsOfFile: textos, encoding: .utf8) {
+            print("== Escribir los mensajes en el chat (sin imágenes) ==")
+            for line in raw.split(separator: "\n").map(String.init) where !line.trimmingCharacters(in: .whitespaces).isEmpty {
+                m.input = line
+                m.sendMessage(byVoice: false)
+            }
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            let tarjetas = m.chat.compactMap { $0.proposal }
+            for t in tarjetas { print("\n  [\(t.headline)]"); for l in t.lines { print("   · \(l)") } }
+            check(tarjetas.map(\.kind) == [.importExpenses, .savings, .card], "salieron las 3 tarjetas: \(tarjetas.map(\.kind))")
+            check(tarjetas.first?.imports.reduce(0, { $0 + $1.amount }) == 473_670, "las compras suman \(tarjetas.first?.imports.reduce(0, { $0 + $1.amount }) ?? 0) (la deuda es 473.670)")
+            check(!FileManager.default.fileExists(atPath: g) && !FileManager.default.fileExists(atPath: d), "sin confirmar NO se escribió nada")
+            for msg in m.chat where msg.proposal != nil { m.confirm(msg) }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            check(m.gastos.book.gastos.count == tarjetas.first?.imports.count && abs(m.dinero.book.ahorrado - 920_770.40) < 0.5 && m.dinero.book.tarjeta?.deuda == 473_670,
+                  "al confirmar quedó todo: \(m.gastos.book.gastos.count) compras, ahorro \(m.dinero.book.ahorrado), deuda \(m.dinero.book.tarjeta?.deuda ?? 0)")
+            let a = DineroAnswers.answer("cuánto tengo en general", book: m.dinero.book, now: Clock.now)
+            print("   «cuánto tengo en general» → \(a ?? "(nada)")")
+            check(a != nil, "responde lo de siempre")
+            print(SondaTest.bad == 0 ? "\nTODO BIEN" : "\nMAL: \(SondaTest.bad) comprobación(es) fallaron")
+            return
+        }
+        guard let files = env["JARVIS_CAPTURAS"] else { print("Falta JARVIS_CAPTURAS=a.png:b.png o JARVIS_TEXTOS=/ruta/mensajes.txt"); return }
         let urls = files.split(separator: ":").map { URL(fileURLWithPath: String($0)) }
 
         print("== Arrastrar \(urls.count) capturas: se leen en el Mac y salen las tarjetas (nada se guarda todavía) ==")

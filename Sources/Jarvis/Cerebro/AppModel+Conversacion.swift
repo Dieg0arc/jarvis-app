@@ -89,6 +89,9 @@ extension AppModel {
         // Si Jarvis te pidió autorización (abrir una app, correr un comando, seguir con Claude…), tu «sí» o «no» es la respuesta.
         if handleAuthorization(q, say: say) { return }
 
+        // Tu plata escrita: «compras de la tarjeta: …; mis cajitas: …; mi tarjeta: deuda …» → tarjetas para confirmar (como las capturas).
+        if handleTextImport(q) { return }
+
         // Si el protocolo se detuvo y preguntó «¿levanto igual?», tu «sí» o «no» es la respuesta. Otra cosa: la pregunta se olvida.
         if let pending = pendingProtocol {
             pendingProtocol = nil

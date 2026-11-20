@@ -73,6 +73,19 @@ extension AppModel {
             case .unknown: unknown += 1
             }
         }
+        presentImport(purchases: purchases, cajitas: cajitas, card: card, unknown: unknown)
+    }
+
+    /// «compras de la tarjeta: …; mis cajitas: …; mi tarjeta: deuda …»: lo mismo que las capturas, pero ESCRITO. Devuelve true si la
+    /// frase era una lista de esas (si no, sigue su camino normal). Se separa con «;» o con renglones.
+    func handleTextImport(_ q: String) -> Bool {
+        guard let r = TextImport.parse(q, today: Clock.now) else { return false }
+        presentImport(purchases: r.purchases.isEmpty ? [] : [r.purchases], cajitas: r.cajitas.isEmpty ? nil : (r.cajitas, nil), card: r.card, unknown: 0)
+        return true
+    }
+
+    /// Arma las tarjetas de confirmación con lo leído (de capturas o de texto). Nada se guarda hasta que confirmes cada una.
+    func presentImport(purchases: [[CardPurchase]], cajitas: ([Cajita], Double?)?, card: CardSummary?, unknown: Int) {
         var said: [String] = []
         if !purchases.isEmpty {
             let merged = CardImport.merge(purchases, source: "Tarjeta")
