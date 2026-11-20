@@ -24,6 +24,9 @@ extension AppModel {
             if let t = tasks.tasks.first(where: { $0.rid == p.rid }) {
                 tasks.edit(t, command: p.command, onDone: finish)
             } else { finish(false, gone) }
+        case .expense, .budget:
+            let r = confirmExpense(p)       // gastos.json: solo se escribe aquí, con tu clic
+            finish(r.ok, r.text)
         }
     }
 
@@ -153,6 +156,15 @@ extension AppModel {
             Task { await runBriefing(waitForTasks: false) }
             return
         }
+        // Gastos («gasté 38 mil en almuerzo», «mi presupuesto es…», «¿cuánto he gastado?»): tarjeta con tu clic o respuesta directa.
+        // Va antes de la libreta, que también habla de «cuánto gasto» (pero de tus cobros fijos).
+        var spendingRoute = false
+        switch route {
+        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop, .ultron, .news, .newsAsk: spendingRoute = true
+        default: break
+        }
+        if !spendingRoute, handleExpenses(q, say: say) { return }
+
         // Tu libreta (suscripciones, clases, gimnasio): también la contesta el código. «Ejecuta universidad» no es una pregunta.
         var opensSomething = false
         if case .ultron = route { opensSomething = true }

@@ -130,6 +130,59 @@ enum SondaTest {
         print(bad == 0 ? "\nTODO BIEN: Jarvis se comporta como se acordó" : "\nMAL: \(bad) comprobación(es) fallaron")
     }
 
+    /// JARVIS_SELFTEST=gastos JARVIS_GASTOS_FILE=/ruta/de-prueba.json: el flujo completo de gastos por el MISMO sendMessage que usa
+    /// la ventana: frase → tarjeta → (nada escrito) → Confirmar → archivo. Sin modelo ni red. Se niega a tocar tu gastos.json real.
+    static func gastos() async {
+        guard let path = ProcessInfo.processInfo.environment["JARVIS_GASTOS_FILE"], !path.contains("openjarvis-local") else {
+            print("Falta JARVIS_GASTOS_FILE=/ruta/de-prueba.json (fuera de openjarvis-local): esta prueba escribe gastos y no toca tu archivo real.")
+            return
+        }
+        try? FileManager.default.removeItem(atPath: path)
+        let m = AppModel()
+        func decir(_ frase: String) -> (texto: String, tarjeta: Proposal?) {
+            let n = m.chat.count
+            m.input = frase
+            m.sendMessage(byVoice: false)
+            let nuevos = m.chat.dropFirst(n + 1)
+            return (nuevos.last?.text ?? "", nuevos.compactMap { $0.proposal }.first)
+        }
+        let existe = { FileManager.default.fileExists(atPath: path) }
+
+        print("== Gastos: frase → tarjeta → Confirmar ==")
+        var r = decir("gasté 38 mil en almuerzo")
+        check(r.tarjeta?.kind == .expense && r.tarjeta?.amount == 38_000 && r.tarjeta?.category == "Comida" && r.tarjeta?.note == "almuerzo",
+              "«gasté 38 mil en almuerzo» → tarjeta \(r.tarjeta?.lines ?? [])")
+        check(!existe() && m.gastos.book.gastos.isEmpty, "con la tarjeta sin confirmar NO se escribió nada")
+        if let msg = m.chat.last { m.confirm(msg) }
+        check(existe() && m.gastos.book.gastos.count == 1 && m.gastos.book.gastos.first?.monto == 38_000, "al confirmar: se guardó 1 gasto de 38.000")
+        let perm = (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int) ?? 0
+        check(perm == 0o600, "el archivo es solo tuyo (permiso \(String(perm, radix: 8)))")
+        if case .done(let t)? = m.chat.last?.proposal?.status { check(t.contains("$38.000") && t.contains("Comida"), "la tarjeta dice «\(t)»") } else { check(false, "la tarjeta quedó en estado hecho") }
+
+        r = decir("¿cuánto he gastado este mes?")
+        check(r.tarjeta == nil && r.texto.contains("$38.000"), "«¿cuánto he gastado este mes?» → «\(r.texto)»")
+        r = decir("pagué 12.000 de bus ayer")
+        check(r.tarjeta?.kind == .expense && r.tarjeta?.amount == 12_000 && r.tarjeta?.category == "Transporte", "«pagué 12.000 de bus ayer» → \(r.tarjeta?.lines ?? [])")
+        if let msg = m.chat.last { m.cancel(msg) }
+        check(m.gastos.book.gastos.count == 1, "cancelar la tarjeta no guarda nada (siguen \(m.gastos.book.gastos.count) gasto)")
+
+        print("\n== Presupuesto ==")
+        r = decir("mi presupuesto es 1.800.000")
+        check(r.tarjeta?.kind == .budget && r.tarjeta?.amount == 1_800_000 && m.gastos.book.presupuesto == nil, "«mi presupuesto es 1.800.000» → tarjeta, sin guardar todavía")
+        if let msg = m.chat.last { m.confirm(msg) }
+        check(m.gastos.book.presupuesto == 1_800_000, "al confirmar queda el presupuesto de \(m.gastos.book.presupuesto.map(Pesos.format) ?? "—")")
+
+        print("\n== Lo que NO es un gasto ==")
+        r = decir("¿cuánto es mi presupuesto?")
+        check(r.tarjeta == nil, "una pregunta nunca crea tarjeta")
+        let tarjetas = m.chat.compactMap { $0.proposal }.count
+        check(tarjetas == 3, "en toda la prueba hubo \(tarjetas) tarjetas (esperadas: 3)")
+        let guardado = GastoBook.decode((try? Data(contentsOf: URL(fileURLWithPath: path))) ?? Data())
+        check(guardado?.gastos.count == 1 && guardado?.presupuesto == 1_800_000, "lo que quedó en el archivo coincide con lo confirmado")
+        try? FileManager.default.removeItem(atPath: path)
+        print(bad == 0 ? "\nTODO BIEN: los gastos solo se guardan con tu clic" : "\nMAL: \(bad) comprobación(es) fallaron")
+    }
+
     /// JARVIS_SELFTEST=enlaces: ¿dónde traen el enlace de la llamada tus reuniones? Solo lectura; NO imprime títulos ni notas.
     static func enlaces() async {
         let store = EKEventStore()

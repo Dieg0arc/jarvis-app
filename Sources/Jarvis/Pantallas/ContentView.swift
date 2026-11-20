@@ -25,8 +25,9 @@ struct ContentView: View {
             LinearGradient(colors: [Theme.bgTop, Theme.bgBottom], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
 
-            HStack(spacing: 0) {
-                SideRail(module: $module, online: model.jarvis.online, overdue: HomeSummary.overdueCount(model.tasks.tasks))
+            VStack(spacing: 0) {
+                TopNav(module: $module, online: model.jarvis.online, overdue: HomeSummary.overdueCount(model.tasks.tasks),
+                       micOn: model.voice.active, onMic: model.toggleVoice)
                 Group {
                     switch module {
                     case .home:
@@ -43,10 +44,12 @@ struct ContentView: View {
                                       onBriefing: { Task { await model.runBriefing(waitForTasks: false) } },
                                       orbState: model.orbState, onToggleVoice: model.toggleVoice)
                         }
+                    case .gastos:
+                        GastosPanel(model: model)
                     }
                 }
                 .padding(.horizontal, 32)
-                .padding(.top, 22)
+                .padding(.top, 14)
                 .padding(.bottom, 24)
                 .transition(.opacity)
             }
@@ -67,7 +70,7 @@ struct ContentView: View {
     private func speakLatest() {
         let voice = model.voice
         // Si te contesta (o necesita tu confirmación) mientras estás en otro módulo, te lleva al inicio.
-        if let m = model.chat.last, m.role == .assistant, module == .tasks || module == .agenda,
+        if let m = model.chat.last, m.role == .assistant, module == .tasks || module == .agenda || module == .gastos,
            m.proposal != nil || voice.replyByVoice {
             withAnimation { module = .home }
         }

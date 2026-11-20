@@ -95,6 +95,10 @@ public struct ExpenseDraft: Equatable {
     public var category: ExpenseCategory
     public var note: String
     public var date: Date
+
+    public init(amount: Int, category: ExpenseCategory, note: String, date: Date) {
+        self.amount = amount; self.category = category; self.note = note; self.date = date
+    }
 }
 
 public enum ExpenseTalk {
@@ -247,6 +251,36 @@ public enum ExpenseStats {
             guard let d = calendar.date(byAdding: .day, value: -back, to: now) else { return 0 }
             return gastos.filter { calendar.isDate($0.fecha, inSameDayAs: d) }.reduce(0) { $0 + $1.monto }
         }
+    }
+}
+
+// MARK: - Lo que Jarvis nota (tarjeta «Jarvis dice» del inicio)
+
+public enum ExpenseInsights {
+    /// Hasta tres frases cortas con lo que se nota en tus gastos. Todas salen de lo anotado: nada inventado.
+    public static func lines(book: GastoBook, now: Date, calendar: Calendar = .current) -> [String] {
+        if book.gastos.isEmpty { return ["Anote su primer gasto, señor: «gasté 38 mil en almuerzo»."] }
+        let s = ExpenseStats.month(book.gastos, now: now, calendar: calendar)
+        var out: [String] = []
+        if let b = book.presupuesto, b > 0 {
+            if s.total > b {
+                out.append("Se pasó \(Pesos.format(s.total - b)) de su presupuesto.")
+            } else if s.projection > b {
+                out.append("A este ritmo cerraría en \(Pesos.format(s.projection)), \(Pesos.format(s.projection - b)) sobre su presupuesto.")
+                if let cap = s.dailyCap(budget: b) { out.append("Su tope diario desde mañana: \(Pesos.format(cap)). Hoy promedia \(Pesos.format(s.average)).") }
+            } else {
+                out.append("Va dentro de su presupuesto: cerraría en \(Pesos.format(s.projection)) de \(Pesos.format(b)).")
+            }
+        } else if s.dayOfMonth >= 3 {
+            out.append("A este ritmo cerraría el mes en \(Pesos.format(s.projection)). Defina un tope: «mi presupuesto es 1.800.000».")
+        }
+        if let ch = s.changeVsPrev, abs(ch) >= 0.05 {
+            out.append("Va \(Int((abs(ch) * 100).rounded())) % \(ch > 0 ? "por encima" : "por debajo") del mes pasado a esta altura.")
+        }
+        if let top = s.categories.first, s.total > 0 {
+            out.append("\(top.name) es lo que más pesa: \(Pesos.format(top.total)) (\(Int((Double(top.total) / Double(s.total) * 100).rounded())) % del mes).")
+        }
+        return Array(out.prefix(3))
     }
 }
 

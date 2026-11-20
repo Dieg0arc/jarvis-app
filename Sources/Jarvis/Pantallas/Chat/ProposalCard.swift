@@ -7,6 +7,8 @@ struct ProposalCard: View {
     let message: ChatMessage
     let onConfirm: (ChatMessage) -> Void
     let onCancel: (ChatMessage) -> Void
+    /// En un espacio angosto (la tarjeta de la neurona) no deja el hueco de 40 pt a la derecha.
+    var compact = false
 
     var body: some View {
         if let p = message.proposal {
@@ -34,7 +36,7 @@ struct ProposalCard: View {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(Theme.cyan.opacity(0.35), lineWidth: 1)
                 )
-                Spacer(minLength: 40)
+                if !compact { Spacer(minLength: 40) }
             }
         }
     }

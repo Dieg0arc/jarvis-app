@@ -137,6 +137,21 @@ struct GastosSumasTests {
         #expect(GastoBook.decode(Data("no es json".utf8)) == nil)
     }
 
+    @Test("lo que Jarvis nota: presupuesto, ritmo, mes pasado y categoría fuerte")
+    func notas() {
+        #expect(ExpenseInsights.lines(book: GastoBook(), now: hoy, calendar: cal).first?.contains("primer gasto") == true)
+        let sobre = ExpenseInsights.lines(book: GastoBook(presupuesto: 300_000, gastos: libro), now: hoy, calendar: cal)
+        #expect(sobre.count == 3)
+        #expect(sobre[0].contains("cerraría en $334.710"))          // 11.157 × 30, sobre el presupuesto
+        #expect(sobre[1].contains("tope diario"))
+        let pasado = ExpenseInsights.lines(book: GastoBook(presupuesto: 100_000, gastos: libro), now: hoy, calendar: cal)
+        #expect(pasado[0].contains("Se pasó $112.000"))
+        #expect(pasado.contains { $0.contains("165 %") && $0.contains("por encima") })
+        #expect(pasado.contains { $0.contains("Comida es lo que más pesa: $162.000 (76 %") })
+        let sin = ExpenseInsights.lines(book: GastoBook(gastos: libro), now: hoy, calendar: cal)
+        #expect(sin[0].contains("Defina un tope"))
+    }
+
     @Test("preguntas directas con lo anotado")
     func respuestas() throws {
         let book = GastoBook(presupuesto: 300_000, gastos: libro)

@@ -3,7 +3,7 @@ import JarvisCore
 
 /// Cada módulo es una pantalla aparte; el inicio solo muestra lo esencial.
 enum Module: String, CaseIterable, Identifiable {
-    case home, tasks, agenda, chat
+    case home, tasks, agenda, chat, gastos
 
     var id: String { rawValue }
 
@@ -13,6 +13,7 @@ enum Module: String, CaseIterable, Identifiable {
         case .tasks: return "Tareas"
         case .agenda: return "Agenda"
         case .chat: return "Charla"
+        case .gastos: return "Gastos"
         }
     }
 
@@ -22,6 +23,7 @@ enum Module: String, CaseIterable, Identifiable {
         case .tasks: return "checklist"
         case .agenda: return "calendar"
         case .chat: return "bubble.left.and.bubble.right"
+        case .gastos: return "chart.bar.xaxis"
         }
     }
 
@@ -31,6 +33,7 @@ enum Module: String, CaseIterable, Identifiable {
         case .tasks: return Theme.cyan
         case .agenda: return Theme.violet
         case .chat: return Theme.green
+        case .gastos: return Theme.cyan
         }
     }
 }

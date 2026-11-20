@@ -16,6 +16,8 @@ final class AppModel: ObservableObject {
     let jarvis = JarvisClient()
     let calendar = CalendarStore()
     let voice = VoiceService()
+    /// Tus gastos (gastos.json); solo se escriben al confirmar una tarjeta.
+    let gastos = GastoStore()
 
     @Published var chat: [ChatMessage] = []
     @Published var input = ""
@@ -52,7 +54,7 @@ final class AppModel: ObservableObject {
     init() {
         // Cuando cambia cualquiera de las fuentes, la pantalla se redibuja (igual que cuando eran parte de ella).
         let sources: [ObservableObjectPublisher] = [
-            tasks.objectWillChange, jarvis.objectWillChange, calendar.objectWillChange, voice.objectWillChange,
+            tasks.objectWillChange, jarvis.objectWillChange, calendar.objectWillChange, voice.objectWillChange, gastos.objectWillChange,
         ]
         for s in sources {
             s.sink { [weak self] _ in self?.objectWillChange.send() }.store(in: &forwarding)

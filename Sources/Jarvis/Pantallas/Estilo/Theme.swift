@@ -14,8 +14,14 @@ extension Color {
 }
 
 enum Theme {
-    static let bgTop = Color(hex: 0x050810)
-    static let bgBottom = Color(hex: 0x0b1326)
+    // Fondo casi negro (variante «Oscuro» del rediseño, 19-nov-2026): sobrio, y la neurona blanca resalta.
+    static let bgTop = Color(hex: 0x07090D)
+    static let bgBottom = Color(hex: 0x0A0D13)
+    /// Tarjetas y botones del dashboard: gris muy oscuro, texto casi blanco; el «tinte» de lo seleccionado es blanco sobre negro.
+    static let surface = Color(hex: 0x0F1218)
+    static let surfaceSoft = Color(hex: 0x171B22)
+    static let ink = Color(hex: 0xF1F1EF)
+    static let onInk = Color(hex: 0x0A0A0A)
     static let cyan = Color(hex: 0x38D9FF)
     static let violet = Color(hex: 0x8B7BFF)
     static let amber = Color(hex: 0xFFB454)
