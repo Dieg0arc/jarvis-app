@@ -59,7 +59,7 @@ struct ChatPanel: View {
                             .jfont(17, .semibold)
                             .foregroundStyle(Theme.text)
                             .lineLimit(1)
-                        Text(voice.active ? (voice.hearing ? "Te escucho…" : "Escuchando · di «Jarvis»") : "Toca el cerebro para hablar")
+                        Text(voice.active ? (voice.hearing ? "Te escucho…" : "Escuchando · di «Jarvis»") : "Toca la neurona para hablar")
                             .jfont(12)
                             .foregroundStyle(voice.active ? Theme.cyan : Theme.textDim)
                             .lineLimit(1)

@@ -95,9 +95,9 @@ final class AppModel: ObservableObject {
         if voice.active {
             if voice.hearing && !voice.transcript.isEmpty { return "«\(voice.transcript)»" }
             if let ignored = voice.ignoredLine { return ignored }
-            return voice.awake ? "Te escucho, dime la orden." : "Empieza con «Jarvis». Toca el cerebro para apagar el micrófono."
+            return voice.awake ? "Te escucho, dime la orden." : "Empieza con «Jarvis». Toca la neurona para apagar el micrófono."
         }
-        return jarvis.online ? "Toca el cerebro para hablarle." : ""
+        return jarvis.online ? "Toca la neurona para hablarle." : ""
     }
 
     // MARK: Arranque

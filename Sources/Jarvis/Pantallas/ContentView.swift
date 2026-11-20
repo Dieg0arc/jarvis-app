@@ -26,9 +26,13 @@ struct ContentView: View {
                        micOn: model.voice.active, onMic: model.toggleVoice)
                 // La neurona queda FIJA a la izquierda en todas las pantallas; solo cambia lo de la derecha, con una entrada suave.
                 HStack(alignment: .top, spacing: 16) {
-                    NeuronCard(model: model, module: $module, compact: module == .chat)
-                        .frame(width: 300 * s)
-                        .frame(maxHeight: .infinity)
+                    // En «Charla» la neurona flota arriba del chat (ChatStage): no lleva tarjeta lateral.
+                    if module != .chat {
+                        NeuronCard(model: model, module: $module)
+                            .frame(width: 300 * s)
+                            .frame(maxHeight: .infinity)
+                            .transition(.opacity.combined(with: .move(edge: .leading)))
+                    }
                     Group {
                         switch module {
                         case .home:
@@ -38,13 +42,7 @@ struct ContentView: View {
                         case .agenda:
                             moduleBody { AgendaPanel(calendar: model.calendar, tasks: model.tasks.tasks) }
                         case .chat:
-                            moduleBody {
-                                ChatPanel(jarvis: model.jarvis, voice: model.voice, chat: $model.chat, input: $model.input,
-                                          useData: $model.useData, send: model.send,
-                                          onConfirm: model.confirm, onCancel: model.cancel,
-                                          onBriefing: { Task { await model.runBriefing(waitForTasks: false) } },
-                                          orbState: model.orbState, onToggleVoice: model.toggleVoice)
-                            }
+                            ChatStage(model: model)
                         case .gastos:
                             GastosPanel(model: model)
                         }

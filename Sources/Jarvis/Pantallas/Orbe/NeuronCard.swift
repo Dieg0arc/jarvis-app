@@ -1,14 +1,12 @@
 import SwiftUI
 import JarvisCore
 
-/// La tarjeta de la neurona: va FIJA a la izquierda en todas las pantallas (Inicio, Tareas, Agenda, Charla, Gastos).
+/// La tarjeta de la neurona: va FIJA a la izquierda en Inicio, Tareas, Agenda y Gastos. («Charla» tiene su propio diseño: ChatStage.)
 /// Arriba, el nombre y el estado; en medio, la neurona 3D (tocarla enciende o apaga el micrófono); abajo, lo que Jarvis
 /// dice o propone (por ejemplo una tarjeta «Anotar un gasto» para confirmar) y donde le escribes.
-/// En «Charla» (`compact`) la conversación ya está a la vista, así que solo queda la neurona y su estado.
 struct NeuronCard: View {
     @ObservedObject var model: AppModel
     @Binding var module: Module
-    var compact = false
     @Environment(\.uiScale) private var uiScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
@@ -54,22 +52,17 @@ struct NeuronCard: View {
                 }
                 .foregroundStyle(jarvis.online ? Color.white : Theme.red.opacity(0.9))
                 .contentTransition(.opacity)
-                if compact { hint } else { reply }
+                reply
             }
             .padding(.horizontal, 16)
-            .frame(minHeight: compact ? 70 : 112, alignment: .top)
+            .frame(minHeight: 112, alignment: .top)
             .animation(.smooth(duration: 0.35), value: model.orbCaption)
 
-            if !compact {
-                input
-                    .padding(16)
-            } else {
-                Color.clear.frame(height: 16)
-            }
+            input
+                .padding(16)
         }
         .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(hex: 0x0B0E13)))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Color.white.opacity(0.07), lineWidth: 1))
-        .animation(.smooth(duration: 0.4), value: compact)
         .onAppear {
             guard !appeared else { return }
             withAnimation(.spring(response: 0.9, dampingFraction: 0.82).delay(0.1)) { appeared = true }
