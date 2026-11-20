@@ -11,7 +11,7 @@ public enum ProposalStatus: Hashable {
 }
 
 public struct Proposal: Hashable {
-    public enum Kind: String, Hashable { case create, complete, update, expense, budget, event, removeEvent }
+    public enum Kind: String, Hashable { case create, complete, update, expense, budget, event, removeEvent, importExpenses, savings, card }
 
     public var kind: Kind
     public var rid: String = ""          // identificador de la tarea (complete / update)
@@ -30,6 +30,31 @@ public struct Proposal: Hashable {
     // Evento del Calendario (event): título en `title`, aviso de cruces en `notes`.
     public var start: Date? = nil
     public var end: Date? = nil
+    // Lo leído de capturas del banco (importExpenses / savings / card): se guarda solo con tu clic.
+    public var imports: [ExpenseDraft] = []
+    public var cajitas: [Cajita] = []
+    public var cardSummary: CardSummary? = nil
+
+    /// «Anotar N compras de la tarjeta»: la lista completa para revisar. `notes` lleva los avisos (en proceso, sin fecha, repetidas).
+    public static func importExpenses(_ drafts: [ExpenseDraft], notes: String?) -> Proposal {
+        var p = Proposal(kind: .importExpenses)
+        p.imports = drafts; p.notes = notes
+        return p
+    }
+
+    /// «Anotar mis cajitas»: lo que tienes ahorrado ahora mismo. `notes`: aviso si la suma no cuadra con el total de la pantalla.
+    public static func savings(_ cajitas: [Cajita], notes: String? = nil) -> Proposal {
+        var p = Proposal(kind: .savings)
+        p.cajitas = cajitas; p.notes = notes
+        return p
+    }
+
+    /// «Anotar mi tarjeta»: deuda, corte y cupo.
+    public static func card(_ c: CardSummary) -> Proposal {
+        var p = Proposal(kind: .card)
+        p.cardSummary = c
+        return p
+    }
 
     /// «Crear evento»: nada se escribe en el Calendario hasta que confirmes la tarjeta. `clash`: con qué se cruza (si se cruza).
     public static func event(_ d: EventDraft, clash: String? = nil) -> Proposal {
@@ -61,7 +86,7 @@ public struct Proposal: Hashable {
     /// La orden que entiende reminders_write.py. Solo la usa la app cuando confirmas.
     public var command: [String: Any] {
         switch kind {
-        case .expense, .budget, .event, .removeEvent:
+        case .expense, .budget, .event, .removeEvent, .importExpenses, .savings, .card:
             return [:]       // no es una orden de Recordatorios: lo guarda GastoStore (gastos) o CalendarStore (evento) al confirmar
         case .create:
             var c: [String: Any] = ["action": "create", "list": list, "title": title ?? ""]
@@ -90,6 +115,9 @@ public struct Proposal: Hashable {
         case .budget: return "Definir presupuesto mensual"
         case .event: return "Crear evento en el Calendario"
         case .removeEvent: return "Quitar del Calendario solo ese día"
+        case .importExpenses: return "Anotar \(imports.count) compras de la tarjeta"
+        case .savings: return "Anotar lo que tengo ahorrado"
+        case .card: return "Anotar mi tarjeta de crédito"
         }
     }
 
@@ -134,6 +162,26 @@ public struct Proposal: Hashable {
                 out.append("Solo " + Proposal.dayLabel(s) + " · " + SpokenTime.say(rangeFrom: m(s), to: m(e)))
             }
             out.append("Los demás días no se tocan.")
+        case .importExpenses:
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "es_ES")
+            f.dateFormat = "d MMM HH:mm"
+            for d in imports { out.append("\(f.string(from: d.date)) · \(d.note) · \(Pesos.format(d.amount)) · \(d.category.rawValue)") }
+            out.append("Total: \(Pesos.format(imports.reduce(0) { $0 + $1.amount }))")
+            if let n = notes, !n.isEmpty { out.append(n) }
+        case .savings:
+            for c in cajitas { out.append("\(c.name) · \(Pesos.format(Int(c.saldo.rounded())))") }
+            out.append("Total ahorrado: \(Pesos.format(Int(cajitas.reduce(0) { $0 + $1.saldo }.rounded())))")
+            if let n = notes, !n.isEmpty { out.append(n) }
+        case .card:
+            if let c = cardSummary {
+                out.append("Debe \(Pesos.format(Int(c.deuda.rounded())))")
+                if let cupo = c.cupo { out.append("Cupo disponible: \(Pesos.format(Int(cupo.rounded())))") }
+                if let d = c.corteDia {
+                    let months = ["", "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
+                    out.append("Corte: \(d)" + (c.corteMes.map { " de \(months[min(max($0, 0), 12)])" } ?? ""))
+                }
+            }
         }
         return out
     }

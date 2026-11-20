@@ -53,6 +53,15 @@ struct GastosPanel: View {
             Text("Gastos").jfont(34, .medium).foregroundStyle(Theme.text)
             Text("\(m.prefix(1).uppercased() + m.dropFirst()) · anote hablando o escribiendo: «gasté 38 mil en almuerzo»")
                 .jfont(14).foregroundStyle(Theme.textDim)
+            // Tu plata de un vistazo (lo que anotaste desde tus capturas): ahorro, deuda de la tarjeta y cupo.
+            let plata = model.dinero.book
+            if !plata.isEmpty {
+                let peso: (Double) -> String = { Pesos.format(Int($0.rounded())) }
+                let partes = [plata.cajitas.isEmpty ? nil : "Ahorro \(peso(plata.ahorrado))",
+                              plata.tarjeta.map { "Debe \(peso($0.deuda)) en la tarjeta" },
+                              plata.tarjeta?.cupo.map { "Cupo \(peso($0))" }].compactMap { $0 }
+                Text(partes.joined(separator: " · ")).jfont(13, .medium).foregroundStyle(Theme.cyan.opacity(0.85))
+            }
         }
     }
 

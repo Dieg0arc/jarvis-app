@@ -1,0 +1,198 @@
+import Foundation
+import Testing
+@testable import JarvisCore
+
+/// Viernes 20 de noviembre de 2026, 12:17.
+private let hoy: Date = {
+    var c = DateComponents(); c.year = 2026; c.month = 11; c.day = 20; c.hour = 12; c.minute = 17
+    return Calendar.current.date(from: c)!
+}()
+
+private func dia(_ d: Int, _ m: Int = 11, _ y: Int = 2026) -> Date { Calendar.current.date(from: DateComponents(year: y, month: m, day: d))! }
+private func L(_ t: String, _ x: Double, _ y: Double) -> OCRLine { OCRLine(t, x: x, y: y) }
+
+/// Una fila de la pantalla de compras: comercio y hora a la izquierda, monto a la derecha (comercios inventados).
+private func fila(_ comercio: String, _ hora: String, _ monto: String, y: Double) -> [OCRLine] {
+    [L(comercio, 0.2, y), L(hora, 0.2, y + 0.026), L(monto, 0.735, y + 0.002), L("a 1 meses", 0.786, y + 0.026)]
+}
+
+@Suite("Capturas del banco: se entienden por su posición")
+struct CapturasTests {
+    @Test("montos con puntos de miles y coma decimal")
+    func pesos() {
+        #expect(CaptureReader.pesos("$15.800,00") == 15_800)
+        #expect(CaptureReader.pesos("$ 920.770,40") == 920_770.4)
+        #expect(CaptureReader.pesos("T$ 103.712,32") == 103_712.32)
+        #expect(CaptureReader.pesos("$3.200,00") == 3_200)
+        #expect(CaptureReader.pesos("$1.454.330,00") == 1_454_330)
+        #expect(CaptureReader.pesos("sin monto") == nil)
+    }
+
+    @Test("«Ayer», «Martes», «Sábado» y un «Jueves» más viejo que el sábado de arriba")
+    func encabezados() {
+        #expect(CaptureReader.header("Ayer", today: hoy) == dia(19))
+        #expect(CaptureReader.header("Hoy", today: hoy) == dia(20))
+        #expect(CaptureReader.header("Martes", today: hoy) == dia(17))
+        #expect(CaptureReader.header("Sábado", today: hoy) == dia(14))
+        #expect(CaptureReader.header("Jueves", today: hoy, before: dia(14)) == dia(12))       // el error real: no es el jueves 19
+        #expect(CaptureReader.header("Jueves", today: hoy) == dia(12))                        // aunque se haya cortado el «Sábado» de arriba
+        #expect(CaptureReader.header("Jueves", today: dia(19)) == dia(12))                    // hecha un jueves: hoy se diría «Hoy»
+        #expect(CaptureReader.header("06 nov", today: hoy) == dia(6))
+        #expect(CaptureReader.header("30 dic", today: dia(5, 1, 2027)) == dia(30, 12, 2026))   // de enero, «30 dic» es del año pasado
+        #expect(CaptureReader.header("Armenia", today: hoy) == nil)
+        #expect(CaptureReader.header("12:30", today: hoy) == nil)
+    }
+
+    @Test("pantalla de compras: cada monto con su comercio, hora y día; «En proceso» marcada")
+    func compras() {
+        var lines: [OCRLine] = [L("12:17", 0.1, 0.03), L("Ayer", 0.05, 0.12), L("Martes", 0.05, 0.27), L("Sábado", 0.05, 0.45), L("Jueves", 0.05, 0.63)]
+        lines += fila("Comercio Uno", "13:38 - En proceso", "$72.000,00", y: 0.17)
+        lines += fila("Tienda Dos", "12:30", "$9.900,00", y: 0.32)
+        lines += fila("Farmacia Tres", "21:47", "$83.650,00", y: 0.50)
+        lines += fila("Cafe Cuatro", "20:02", "$15.500,00", y: 0.68)
+        guard case .purchases(let p) = CaptureReader.read(lines, today: hoy) else { Issue.record("debía ser una pantalla de compras"); return }
+        #expect(p.map(\.merchant) == ["Comercio Uno", "Tienda Dos", "Farmacia Tres", "Cafe Cuatro"])
+        #expect(p.map(\.amount) == [72_000, 9_900, 83_650, 15_500])
+        #expect(p.map(\.day) == [dia(19), dia(17), dia(14), dia(12)])
+        #expect(p.map(\.minutes) == [13 * 60 + 38, 12 * 60 + 30, 21 * 60 + 47, 20 * 60 + 2])
+        #expect(p.map(\.pending) == [true, false, false, false])
+    }
+
+    @Test("pantalla de cajitas: nombre en dos líneas, saldo, y NO confunde «lo que ha crecido»")
+    func cajitas() {
+        let lines = [L("Cajitas", 0.43, 0.094), L("Total agregado", 0.053, 0.14), L("$ 920.770,40", 0.053, 0.18), L("Así ha crecido tu dinero", 0.057, 0.226),
+                     L("↑ $ 184.393,76", 0.062, 0.264), L("Tu ahorro puede crecer con las tasas", 0.044, 0.388),
+                     L("9,35%", 0.176, 0.584), L("Fondo de emergencia - NO", 0.314, 0.507), L("TOCAR", 0.314, 0.531), L("$ 100.122,52", 0.314, 0.563), L("T$ 103.712,32", 0.32, 0.592),
+                     L("Ahorro metas", 0.314, 0.661), L("$ 100.122,52", 0.311, 0.693), L("$ 66.706,96", 0.323, 0.723),       // sin la flecha: no lleva nombre antes
+                     L("Mes", 0.318, 0.799), L("$ 720.525,36", 0.311, 0.832), L("T$ 13.974,48", 0.323, 0.862)]
+        guard case .cajitas(let c, let total) = CaptureReader.read(lines, today: hoy) else { Issue.record("debía ser la pantalla de cajitas"); return }
+        #expect(c.map(\.name) == ["Fondo de emergencia - NO TOCAR", "Ahorro metas", "Mes"])
+        #expect(c.map(\.saldo) == [100_122.52, 100_122.52, 720_525.36])
+        #expect(total == 920_770.4)
+        #expect(abs(c.reduce(0) { $0 + $1.saldo } - 920_770.4) < 0.01)       // la suma cuadra con el total de la pantalla
+    }
+
+    @Test("pantalla de la tarjeta: deuda, cupo y corte")
+    func tarjeta() {
+        let lines = [L("Deuda total", 0.05, 0.22), L("$473.670,00", 0.05, 0.25), L("Fecha de corte 28 NOV", 0.05, 0.32), L("Cupo disponible $1.454.330,00", 0.05, 0.35),
+                     L("Abonar", 0.2, 0.41), L("Gestionar", 0.4, 0.41)]
+        guard case .card(let c) = CaptureReader.read(lines, today: hoy) else { Issue.record("debía ser la pantalla de la tarjeta"); return }
+        #expect(c.deuda == 473_670 && c.cupo == 1_454_330 && c.corteDia == 28 && c.corteMes == 11)
+    }
+
+    @Test("lo que no es una pantalla del banco no se inventa")
+    func nada() {
+        #expect(CaptureReader.read([L("Hola", 0.4, 0.5), L("Mi foto", 0.3, 0.6)], today: hoy) == .unknown)
+        #expect(CaptureReader.read([], today: hoy) == .unknown)
+    }
+}
+
+@Suite("Juntar capturas que se repiten")
+struct JuntarCapturasTests {
+    let cal = Calendar.current
+
+    @Test("la misma compra en dos capturas cuenta una vez, y toma la fecha de la captura donde se veía")
+    func solapan() {
+        let sinFecha = CardPurchase(merchant: "Restaurante Uno", amount: 15_800, minutes: 20 * 60 + 34, day: nil, pending: false)
+        let conFecha = CardPurchase(merchant: "Restaurante Uno", amount: 15_800, minutes: 20 * 60 + 34, day: dia(7), pending: false)
+        let otra = CardPurchase(merchant: "Tienda Dos", amount: 6_500, minutes: 22 * 60 + 11, day: dia(7), pending: false)
+        let r = CardImport.merge([[sinFecha], [conFecha, otra]])
+        #expect(r.expenses.count == 2 && r.undated == 0 && r.pending == 0)
+        #expect(r.expenses.map(\.note) == ["Restaurante Uno", "Tienda Dos"])
+        #expect(r.expenses.first.map { cal.component(.day, from: $0.date) } == 7)
+        #expect(r.expenses.allSatisfy { $0.source == "Tarjeta" })
+    }
+
+    @Test("«En proceso» y las compras sin fecha NO se cuentan, pero se avisa")
+    func avisos() {
+        let enProceso = CardPurchase(merchant: "Persona", amount: 72_000, minutes: 13 * 60, day: dia(19), pending: true)
+        let huerfana = CardPurchase(merchant: "Misteriosa", amount: 1_000, minutes: 9 * 60, day: nil, pending: false)
+        let buena = CardPurchase(merchant: "Tienda", amount: 5_000, minutes: 10 * 60, day: dia(18), pending: false)
+        let r = CardImport.merge([[enProceso, huerfana, buena]])
+        #expect(r.expenses.count == 1 && r.pending == 1 && r.undated == 1)
+    }
+
+    @Test("el mismo comercio, monto y hora en DOS días distintos son dos compras")
+    func dosDias() {
+        let a = CardPurchase(merchant: "Tienda", amount: 5_000, minutes: 10 * 60, day: dia(18), pending: false)
+        let b = CardPurchase(merchant: "Tienda", amount: 5_000, minutes: 10 * 60, day: dia(12), pending: false)
+        #expect(CardImport.merge([[a], [b]]).expenses.count == 2)
+    }
+}
+
+@Suite("Categorías de los comercios de la tarjeta")
+struct ComerciosTests {
+    @Test("mercado, salud, ocio y comida por el nombre del comercio")
+    func categorias() {
+        #expect(ExpenseCategory.guess("Oxxo Foresta Norte") == .mercado)
+        #expect(ExpenseCategory.guess("Tienda D1 Armenia Alam") == .mercado)
+        #expect(ExpenseCategory.guess("Farmatodo Centenario") == .salud)
+        #expect(ExpenseCategory.guess("Royal Films Calima") == .ocio)
+        #expect(ExpenseCategory.guess("Armenia") == .comida)
+        #expect(ExpenseCategory.guess("Bold Sa*Exotica") == .comida)
+        #expect(ExpenseCategory.guess("Tu Peludito Armenia") == .otros)
+        // Lo de siempre sigue igual:
+        #expect(ExpenseCategory.guess("uber al centro") == .transporte)
+        #expect(ExpenseCategory.guess("almuerzo") == .comida)
+    }
+}
+
+@Suite("Tu plata: lo que contesta Jarvis")
+struct DineroTests {
+    let libro = DineroBook(
+        tarjeta: CardSummary(deuda: 473_670, cupo: 1_454_330, corteDia: 28, corteMes: 11),
+        cajitas: [Cajita(name: "Fondo de emergencia - NO TOCAR", saldo: 100_122.52), Cajita(name: "Ahorro metas", saldo: 100_122.52), Cajita(name: "Mes", saldo: 720_525.36)],
+        actualizado: hoy)
+
+    func r(_ q: String) -> String? { DineroAnswers.answer(q, book: libro, now: hoy) }
+
+    @Test("en general: ahorro, deuda, cupo, corte y lo que quedaría en limpio")
+    func general() {
+        let a = r("¿cuánto tengo en general?")
+        #expect(a?.contains("$920.770") == true && a?.contains("$473.670") == true && a?.contains("$1.454.330") == true)
+        #expect(a?.contains("28 de noviembre") == true && a?.contains("$447.100") == true)      // 920.770 − 473.670
+    }
+
+    @Test("ahorro, cajita por cajita, deuda, cupo y corte")
+    func preguntas() {
+        #expect(r("cuánto tengo ahorrado")?.contains("Mes $720.525") == true)
+        #expect(r("cuánto tengo en metas")?.contains("Ahorro metas") == true && r("cuánto tengo en metas")?.contains("$100.123") == true)
+        #expect(r("cuánto tengo en el mes")?.contains("$720.525") == true)
+        #expect(r("cuánto tengo en el fondo de emergencia")?.contains("Fondo de emergencia") == true)
+        #expect(r("cuánto debo en la tarjeta")?.contains("$473.670") == true)
+        #expect(r("cuánto cupo me queda")?.contains("$1.454.330") == true)
+        #expect(r("cuándo corta la tarjeta")?.contains("en 8 días") == true)
+    }
+
+    @Test("lo que no es de tu plata no lo contesta, y sin datos pide las capturas")
+    func otras() {
+        #expect(r("¿qué tengo hoy?") == nil && r("cuánto he gastado este mes") == nil && r("gasté 38 mil en almuerzo") == nil)
+        #expect(DineroAnswers.answer("cuánto tengo ahorrado", book: DineroBook(), now: hoy)?.contains("Arrástreme") == true)
+    }
+
+    @Test("avisa si lo anotado es viejo")
+    func viejo() {
+        var v = libro
+        v.actualizado = Calendar.current.date(byAdding: .day, value: -10, to: hoy)
+        #expect(DineroAnswers.answer("cuánto debo en la tarjeta", book: v, now: hoy)?.contains("arrástreme capturas nuevas") == true)
+    }
+
+    @Test("el libro se guarda y se lee igual")
+    func archivo() {
+        let leido = libro.encoded().flatMap { DineroBook.decode($0) }
+        #expect(leido == libro)
+    }
+}
+
+@Suite("La tarjeta de confirmación de compras")
+struct TarjetaComprasTests {
+    @Test("dice cuántas, el total y los avisos")
+    func lineas() {
+        let d = [ExpenseDraft(amount: 23_000, category: .mercado, note: "Tienda Uno", date: dia(1), source: "Tarjeta"),
+                 ExpenseDraft(amount: 15_800, category: .comida, note: "Armenia", date: dia(7), source: "Tarjeta")]
+        let p = Proposal.importExpenses(d, notes: "No cuento 1 en proceso.")
+        #expect(p.headline == "Anotar 2 compras de la tarjeta" && p.command.isEmpty)
+        #expect(p.lines.contains("Total: $38.800") && p.lines.last == "No cuento 1 en proceso.")
+        #expect(p.lines.contains { $0.contains("Tienda Uno") && $0.contains("$23.000") && $0.contains("Mercado") })
+    }
+}

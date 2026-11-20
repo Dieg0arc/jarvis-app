@@ -35,19 +35,26 @@ public enum ExpenseCategory: String, CaseIterable, Codable, Hashable {
     case transporte = "Transporte"
     case ocio = "Ocio"
     case suscripciones = "Suscripciones"
+    case mercado = "Mercado"
+    case salud = "Salud"
     case otros = "Otros"
 
     private static let keywords: [(ExpenseCategory, [String])] = [
         (.suscripciones, ["netflix", "spotify", "suscripcion", "youtube", "icloud", "chatgpt", "claude", "disney", "hbo", "prime", "github", "membresia"]),
         (.transporte, ["bus", "taxi", "uber", "didi", "metro", "transmilenio", "gasolina", "pasaje", "moto", "parqueadero", "peaje", "cabify", "indrive", "tiquete", "vuelo"]),
         (.universidad, ["matricula", "universidad", "semestre", "libro", "fotocopia", "copias", "impresion", "curso", "laboratorio", "monografia", "inscripcion", "taller"]),
-        (.ocio, ["cine", "bar ", "fiesta", "concierto", "juego", "videojuego", "trago", "cerveza", "salida", "parche", "boleta", "discoteca", "steam", "gym", "gimnasio"]),
+        // Comercios de las compras de la tarjeta («Farmatodo Centenario», «Oxxo Foresta Norte», «Tienda D1 …»).
+        (.salud, ["farmatodo", "drogueria", "farmacia", "cruz verde", "la rebaja", "medico", "clinica", "odontolog", "optica", "eps "]),
+        (.mercado, ["oxxo", "tienda d1", " d1 ", "exito", "jumbo", "olimpica", "carulla", "alkosto", "justo y bueno", " ara ", "tienda "]),
+        (.ocio, ["cine", "bar ", "fiesta", "concierto", "juego", "videojuego", "trago", "cerveza", "salida", "parche", "boleta", "discoteca", "steam", "gym", "gimnasio", "royal films", "cinemark", "procinal"]),
         (.comida, ["almuerzo", "comida", "cena", "desayuno", "cafe", "restaurante", "pizza", "hamburguesa", "mercado", "supermercado", "snack", "empanada", "jugo", "gaseosa", "domicilio", "rappi", "onces", "pan ", "arepa", "helado", "postre"]),
     ]
 
     /// Adivina la categoría por palabras de la nota («almuerzo» → Comida, «uber» → Transporte). Si no sabe, «Otros».
     public static func guess(_ text: String) -> ExpenseCategory {
         let t = " " + text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil) + " "
+        // Comercios que el banco muestra con el icono del plato (comida) y que por su nombre no se adivinan.
+        if t == " armenia " || t.contains(" bold sa") { return .comida }
         for (cat, words) in keywords where words.contains(where: { t.contains($0) }) { return cat }
         return .otros
     }
@@ -59,9 +66,10 @@ public struct Gasto: Codable, Identifiable, Hashable {
     public var monto: Int            // pesos enteros
     public var categoria: String     // ExpenseCategory.rawValue (texto, para que un archivo editado a mano no rompa nada)
     public var nota: String
+    public var fuente: String?       // «Tarjeta»: de dónde viene (nil = anotado a mano). Un archivo viejo sin este campo sigue leyéndose igual.
 
-    public init(id: UUID = UUID(), fecha: Date, monto: Int, categoria: String, nota: String) {
-        self.id = id; self.fecha = fecha; self.monto = monto; self.categoria = categoria; self.nota = nota
+    public init(id: UUID = UUID(), fecha: Date, monto: Int, categoria: String, nota: String, fuente: String? = nil) {
+        self.id = id; self.fecha = fecha; self.monto = monto; self.categoria = categoria; self.nota = nota; self.fuente = fuente
     }
 }
 
@@ -90,14 +98,15 @@ public struct GastoBook: Codable, Equatable {
 
 // MARK: - Entender la frase
 
-public struct ExpenseDraft: Equatable {
+public struct ExpenseDraft: Equatable, Hashable {
     public var amount: Int
     public var category: ExpenseCategory
     public var note: String
     public var date: Date
+    public var source: String?
 
-    public init(amount: Int, category: ExpenseCategory, note: String, date: Date) {
-        self.amount = amount; self.category = category; self.note = note; self.date = date
+    public init(amount: Int, category: ExpenseCategory, note: String, date: Date, source: String? = nil) {
+        self.amount = amount; self.category = category; self.note = note; self.date = date; self.source = source
     }
 }
 

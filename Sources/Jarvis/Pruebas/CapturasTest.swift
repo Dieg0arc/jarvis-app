@@ -1,0 +1,62 @@
+import Foundation
+import JarvisCore
+
+/// JARVIS_SELFTEST=capturas JARVIS_CAPTURAS=a.png:b.png JARVIS_GASTOS_FILE=/tmp/g.json JARVIS_DINERO_FILE=/tmp/d.json
+/// El flujo completo con capturas REALES: arrastrar → leer (OCR del Mac) → tarjetas → (nada escrito) → Confirmar → archivos →
+/// preguntas. Se niega a tocar tus archivos reales (exige las dos rutas de prueba).
+@MainActor
+enum CapturasTest {
+    static func run() async {
+        let env = ProcessInfo.processInfo.environment
+        guard let g = env["JARVIS_GASTOS_FILE"], let d = env["JARVIS_DINERO_FILE"], !g.contains("openjarvis-local"), !d.contains("openjarvis-local"),
+              let files = env["JARVIS_CAPTURAS"] else {
+            print("Faltan JARVIS_CAPTURAS=a.png:b.png y las rutas de prueba JARVIS_GASTOS_FILE / JARVIS_DINERO_FILE (fuera de openjarvis-local).")
+            return
+        }
+        try? FileManager.default.removeItem(atPath: g)
+        try? FileManager.default.removeItem(atPath: d)
+        let check = SondaTest.check
+        let m = AppModel()
+        let urls = files.split(separator: ":").map { URL(fileURLWithPath: String($0)) }
+
+        print("== Arrastrar \(urls.count) capturas: se leen en el Mac y salen las tarjetas (nada se guarda todavía) ==")
+        await m.importCaptures(urls)
+        let tarjetas = m.chat.compactMap { $0.proposal }
+        for t in tarjetas { print("\n  [\(t.headline)]"); for l in t.lines { print("   · \(l)") } }
+        print("")
+        let compras = tarjetas.first { $0.kind == .importExpenses }
+        let ahorro = tarjetas.first { $0.kind == .savings }
+        let deuda = tarjetas.first { $0.kind == .card }
+        check(compras != nil && !(compras?.imports.isEmpty ?? true), "salió la tarjeta de compras: \(compras?.imports.count ?? 0) compras")
+        check(Set(compras?.imports.map { "\($0.note)|\($0.amount)|\($0.date)" } ?? []).count == compras?.imports.count, "no hay compras repetidas (las capturas se solapan)")
+        check(ahorro?.cajitas.count == 3, "salió la tarjeta de ahorro con 3 cajitas: \(ahorro?.cajitas.map { "\($0.name)=\($0.saldo)" } ?? [])")
+        check(deuda?.cardSummary != nil, "salió la tarjeta de crédito: \(deuda?.cardSummary.map { "deuda \($0.deuda), cupo \($0.cupo ?? -1), corte \($0.corteDia ?? 0)/\($0.corteMes ?? 0)" } ?? "—")")
+        check(!FileManager.default.fileExists(atPath: g) && !FileManager.default.fileExists(atPath: d), "con las tarjetas sin confirmar NO se escribió nada")
+
+        print("\n== Confirmar ==")
+        for msg in m.chat where msg.proposal?.kind == .importExpenses || msg.proposal?.kind == .savings || msg.proposal?.kind == .card { m.confirm(msg) }
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        for msg in m.chat { if case .done(let t)? = msg.proposal?.status { print("   ✓ \(t)") } }
+        check(m.gastos.book.gastos.count == (compras?.imports.count ?? -1), "se guardaron \(m.gastos.book.gastos.count) compras")
+        check(m.gastos.book.gastos.allSatisfy { $0.fuente == "Tarjeta" }, "todas dicen que vienen de la tarjeta")
+        check(abs(m.dinero.book.ahorrado - 920_770.40) < 0.5, "ahorro total \(m.dinero.book.ahorrado)")
+        let perm = { (p: String) in ((try? FileManager.default.attributesOfItem(atPath: p)[.posixPermissions] as? Int) ?? 0) == 0o600 }
+        check(perm(g) && perm(d), "los dos archivos son solo tuyos (permiso 600)")
+
+        print("\n== Preguntas ==")
+        for q in ["cuánto tengo en general", "cuánto tengo ahorrado", "cuánto debo en la tarjeta", "cuánto tengo en metas", "cuánto tengo en el mes",
+                  "cuánto cupo me queda", "cuándo corta la tarjeta", "cuánto tengo en el fondo de emergencia"] {
+            let a = DineroAnswers.answer(q, book: m.dinero.book, now: Clock.now)
+            print("   «\(q)» → \(a ?? "(sin respuesta)")")
+            check(a != nil, "«\(q)» tiene respuesta")
+        }
+
+        print("\n== Arrastrar otra vez las MISMAS capturas: no repite nada ==")
+        let antes = m.gastos.book.gastos.count
+        await m.importCaptures(urls)
+        let nuevas = m.chat.compactMap { $0.proposal }.filter { $0.kind == .importExpenses }.count
+        check(m.gastos.book.gastos.count == antes, "siguen \(m.gastos.book.gastos.count) compras (antes \(antes))")
+        check(nuevas == 1, "no sale una segunda tarjeta de compras (ya estaban todas): \(nuevas)")
+        print(SondaTest.bad == 0 ? "\nTODO BIEN" : "\nMAL: \(SondaTest.bad) comprobación(es) fallaron")
+    }
+}

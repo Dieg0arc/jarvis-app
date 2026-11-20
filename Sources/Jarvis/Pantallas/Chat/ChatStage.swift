@@ -8,6 +8,7 @@ struct ChatStage: View {
     @Environment(\.uiScale) private var uiScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
+    @State private var dropping = false
 
     private var voice: VoiceService { model.voice }
 
@@ -22,6 +23,30 @@ struct ChatStage: View {
                 .frame(maxWidth: 960)
         }
         .frame(maxWidth: .infinity)
+        // Arrastra aquí las capturas de la app del banco (compras de la tarjeta, cajitas, deuda): se leen en tu Mac y Jarvis arma las
+        // tarjetas para que confirmes. Nada se guarda sin tu clic.
+        .overlay {
+            if dropping {
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(Theme.cyan.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [8, 6]))
+                    .background(Theme.cyan.opacity(0.05))
+                    .overlay(Text("Suelte las capturas aquí").jfont(15, .medium).foregroundStyle(Theme.cyan))
+                    .allowsHitTesting(false)
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
+            var urls: [URL] = []
+            let group = DispatchGroup()
+            for p in providers {
+                group.enter()
+                _ = p.loadObject(ofClass: URL.self) { url, _ in
+                    if let url { DispatchQueue.main.async { urls.append(url) } }
+                    group.leave()
+                }
+            }
+            group.notify(queue: .main) { Task { await model.importCaptures(urls) } }
+            return true
+        }
         .onAppear {
             guard !appeared else { return }
             withAnimation(.spring(response: 0.9, dampingFraction: 0.82).delay(0.1)) { appeared = true }

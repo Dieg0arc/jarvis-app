@@ -35,6 +35,37 @@ final class GastoStore: ObservableObject {
         return (true, "Anotado: \(Pesos.format(d.amount)) en \(d.category.rawValue)")
     }
 
+    /// ¿Ya está anotado? Mismo monto, mismo comercio y casi la misma hora.
+    func isDuplicate(_ d: ExpenseDraft) -> Bool {
+        func key(_ note: String) -> String { note.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased() }
+        return book.gastos.contains { $0.monto == d.amount && key($0.nota) == key(d.note) && abs($0.fecha.timeIntervalSince(d.date)) < 120 }
+    }
+
+    /// Suma muchos gastos de una vez (las compras de la tarjeta leídas de capturas). NO repite los que ya están (mismo monto, mismo
+    /// comercio y casi la misma hora: pasa si arrastras dos veces la misma captura) y deja una copia de seguridad antes de escribir.
+    func addMany(_ drafts: [ExpenseDraft]) -> (ok: Bool, text: String) {
+        func key(_ note: String) -> String { note.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased() }
+        var next = book
+        var added = 0, repeated = 0
+        for d in drafts {
+            let dup = next.gastos.contains { $0.monto == d.amount && key($0.nota) == key(d.note) && abs($0.fecha.timeIntervalSince(d.date)) < 120 }
+            if dup { repeated += 1; continue }
+            next.gastos.append(Gasto(fecha: d.date, monto: d.amount, categoria: d.category.rawValue, nota: d.note, fuente: d.source))
+            added += 1
+        }
+        if added == 0 { return (true, "Ya estaban anotadas las \(repeated) compras: no repetí ninguna") }
+        if FileManager.default.fileExists(atPath: file.path) {
+            let backup = file.appendingPathExtension("bak")
+            try? FileManager.default.removeItem(at: backup)
+            try? FileManager.default.copyItem(at: file, to: backup)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+        }
+        guard save(next) else { return (false, "No pude guardar las compras. Revise que exista la carpeta openjarvis-local.") }
+        book = next
+        let total = drafts.reduce(0) { $0 + $1.amount }
+        return (true, "Anotadas \(added) compras (\(Pesos.format(total)))" + (repeated > 0 ? " · \(repeated) ya estaban" : ""))
+    }
+
     func setBudget(_ amount: Int) -> (ok: Bool, text: String) {
         var next = book
         next.presupuesto = amount

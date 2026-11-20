@@ -24,8 +24,8 @@ extension AppModel {
             if let t = tasks.tasks.first(where: { $0.rid == p.rid }) {
                 tasks.edit(t, command: p.command, onDone: finish)
             } else { finish(false, gone) }
-        case .expense, .budget:
-            let r = confirmExpense(p)       // gastos.json: solo se escribe aquí, con tu clic
+        case .expense, .budget, .importExpenses, .savings, .card:
+            let r = confirmExpense(p)       // gastos.json / dinero.json: solo se escriben aquí, con tu clic
             finish(r.ok, r.text)
         case .event:
             confirmEvent(p, done: finish)   // Calendario: solo agrega un evento nuevo, y solo aquí, con tu clic

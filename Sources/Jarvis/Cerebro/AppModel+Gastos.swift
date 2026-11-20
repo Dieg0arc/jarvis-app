@@ -8,6 +8,11 @@ extension AppModel {
     ///  · «¿cuánto he gastado este mes?» → lo contesta el código con lo anotado, sin modelo.
     /// Una pregunta nunca anota nada.
     func handleExpenses(_ q: String, say: (String) -> Void) -> Bool {
+        // «¿Cuánto tengo en general?», «¿cuánto debo?», «¿cuánto tengo en metas?»: lo contesta el código con lo que anotaste.
+        if let answer = DineroAnswers.answer(q, book: dinero.book, now: Clock.now) {
+            say(answer)
+            return true
+        }
         if let amount = ExpenseTalk.parseBudget(q) {
             chat.append(ChatMessage(role: .assistant, text: "", proposal: .budget(amount)))
             return true
@@ -31,8 +36,65 @@ extension AppModel {
             return gastos.add(ExpenseDraft(amount: p.amount, category: cat, note: p.note, date: p.expenseDate ?? Clock.now))
         case .budget:
             return gastos.setBudget(p.amount)
+        case .importExpenses:
+            return gastos.addMany(p.imports)              // las compras de la tarjeta: con copia de seguridad y sin repetir
+        case .savings:
+            return dinero.setCajitas(p.cajitas)
+        case .card:
+            guard let c = p.cardSummary else { return (false, "Falta la tarjeta.") }
+            return dinero.setTarjeta(c)
         default:
             return (false, "Eso no es un gasto.")
         }
+    }
+
+    /// Arrastraste capturas de la app del banco al chat: se leen AQUÍ, en tu Mac (sin internet), y Jarvis arma una tarjeta con las
+    /// compras de la tarjeta, otra con tus cajitas y otra con la deuda. Nada se guarda hasta que confirmes cada una.
+    func importCaptures(_ urls: [URL]) async {
+        let images = urls.filter { ["png", "jpg", "jpeg", "heic", "tiff", "gif", "bmp"].contains($0.pathExtension.lowercased()) }
+        guard !images.isEmpty else {
+            chat.append(ChatMessage(role: .assistant, text: "Solo sé leer capturas (imágenes), señor. Arrástreme las capturas de su tarjeta y de sus cajitas."))
+            return
+        }
+        chat.append(ChatMessage(role: .user, text: images.count == 1 ? "(Arrastró 1 captura)" : "(Arrastró \(images.count) capturas)"))
+        let now = Clock.now
+        let read: [(day: Date, lines: [OCRLine])] = await Task.detached {
+            images.map { (CaptureOCR.captureDay(of: $0, now: now), CaptureOCR.lines(in: $0)) }
+        }.value
+        var purchases: [[CardPurchase]] = []
+        var cajitas: ([Cajita], Double?)?
+        var card: CardSummary?
+        var unknown = 0
+        for r in read {
+            switch CaptureReader.read(r.lines, today: r.day) {
+            case .purchases(let p): purchases.append(p)
+            case .cajitas(let c, let total): cajitas = (c, total)
+            case .card(let c): card = c
+            case .unknown: unknown += 1
+            }
+        }
+        var said: [String] = []
+        if !purchases.isEmpty {
+            let merged = CardImport.merge(purchases, source: "Tarjeta")
+            let fresh = merged.expenses.filter { !gastos.isDuplicate($0) }
+            let already = merged.expenses.count - fresh.count
+            var notes: [String] = []
+            if merged.pending > 0 { notes.append("No cuento \(merged.pending) en proceso (todavía no son compras).") }
+            if merged.undated > 0 { notes.append("No pude saber la fecha de \(merged.undated) (empezaban antes de la primera fecha visible): arrástreme también la captura anterior.") }
+            if already > 0 { notes.append("\(already) ya estaban anotadas: no las repito.") }
+            if fresh.isEmpty {
+                said.append(already > 0 ? "Esas compras ya estaban todas anotadas, señor." : "No encontré compras que pueda anotar en esas capturas, señor.")
+            } else {
+                chat.append(ChatMessage(role: .assistant, text: "", proposal: .importExpenses(fresh, notes: notes.isEmpty ? nil : notes.joined(separator: " "))))
+            }
+        }
+        if let (list, total) = cajitas {
+            let sum = list.reduce(0) { $0 + $1.saldo }
+            let off = total.flatMap { abs($0 - sum) > 1 ? "Ojo: la suma de las cajitas (\(Pesos.format(Int(sum.rounded())))) no cuadra con el total de la pantalla (\(Pesos.format(Int($0.rounded())))). Revíselo antes de confirmar." : nil }
+            chat.append(ChatMessage(role: .assistant, text: "", proposal: .savings(list, notes: off)))
+        }
+        if let c = card { chat.append(ChatMessage(role: .assistant, text: "", proposal: .card(c))) }
+        if unknown > 0 { said.append(unknown == 1 ? "Una captura no la pude entender, señor: ¿es de la app del banco?" : "\(unknown) capturas no las pude entender, señor: ¿son de la app del banco?") }
+        if !said.isEmpty { chat.append(ChatMessage(role: .assistant, text: said.joined(separator: " "))) }
     }
 }
