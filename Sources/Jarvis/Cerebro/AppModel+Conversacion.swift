@@ -160,7 +160,7 @@ extension AppModel {
         // Va antes de la libreta, que también habla de «cuánto gasto» (pero de tus cobros fijos).
         var spendingRoute = false
         switch route {
-        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop, .ultron, .news, .newsAsk: spendingRoute = true
+        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .openWeb, .dropped, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop, .ultron, .news, .newsAsk: spendingRoute = true
         default: break
         }
         if !spendingRoute, handleExpenses(q, say: say) { return }
@@ -171,7 +171,7 @@ extension AppModel {
         if case .news = route { opensSomething = true }
         if case .newsAsk = route { opensSomething = true }      // «novedades del gym» no es «¿qué me toca en el gym?»
         switch route {                                          // tus proyectos tampoco son preguntas de la libreta
-        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
+        case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .openWeb, .dropped, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop: opensSomething = true
         default: break
         }
         if !opensSomething, let book = liveLife, let a = LifeAnswers.answer(q, now: now, book: book) {
@@ -237,6 +237,10 @@ extension AppModel {
             say(syncRepos(project, only: only))
         case .openApp(let name):
             say(offerOpenApp(name))
+        case .openWeb(let req):
+            say(openWebNow(req))
+        case .dropped:
+            say(ActionTalk.declined)
         case .runCommand(let req):
             say(offerCommand(req))
         case .projectsInfo(let text):
@@ -250,8 +254,10 @@ extension AppModel {
         case .askToNote(let rest):
             say(rest.isEmpty ? "¿Quiere que lo anote como tarea, señor?" : "¿Lo anoto como tarea, señor? Dígame «anota \(rest)».")
         case .createTask(let hasTitle) where !hasTitle:
-            say("¿Cómo se llama la tarea, señor? Dígame, por ejemplo: «anota comprar café».")
+            say("¿Cómo se llama la tarea, señor? Dígame qué y a qué hora, por ejemplo: «anota reunión mañana a las 9».")
         case .createTask, .taskOrder, .chat:
+            // Una sola palabra que es una app instalada («WhatsApp») se abre; antes el modelo contestaba «no puedo ejecutar aplicaciones».
+            if route == .chat, let opened = bareAppReply(q) { say(opened); return }
             guard jarvis.online, !jarvis.thinking else {
                 say(jarvis.online ? "Un momento, señor, todavía estoy pensando." : "Mi cerebro está apagado, señor. Espere a que despierte.")
                 return

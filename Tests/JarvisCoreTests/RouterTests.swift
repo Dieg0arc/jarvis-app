@@ -98,6 +98,74 @@ struct RouterTests {
         #expect(ruta("perdón, mejor para hoy a las 4:37 y que sea urgente", ctx: false) == .chat)
     }
 
+    // MARK: Lo que NIEGAS no se hace (el error real del 19-nov: «no quiero la playlist» puso la playlist)
+
+    @Test("la frase real de Diego: no quiere playlist y sí quiere agendar una salida")
+    func negacionFraseReal() {
+        let q = "no quiero que pongas mi playlist y necesito que programes una reunión o bueno una salida para mañana de nueve a 10 de la mañana"
+        if case .ultron = ruta(q) { Issue.record("puso la playlist aunque dijo que NO") }
+        #expect(ruta(q) == .createTask(hasTitle: true))
+    }
+
+    @Test("solo decir que no a algo que Jarvis hace: lo acepta y no hace nada")
+    func soloNegar() {
+        for q in ["no quiero la playlist", "no pongas música", "no quiero que reproduzcas mi playlist", "sin música por favor", "nada de playlist"] {
+            #expect(ruta(q) == .dropped, "«\(q)»")
+        }
+    }
+
+    @Test("un «no» normal no se confunde con negar un pedido")
+    func noEsNegar() {
+        for q in ["no quiero estudiar hoy", "no tengo clase mañana", "¿por qué no abres Fingest?", "no sé qué hacer"] {
+            #expect(Negation.strip(q) == .unchanged, "«\(q)»")
+        }
+        #expect(ruta("reproduce mi playlist") != .dropped)
+        if case .ultron = ruta("pero sí pon mi playlist") {} else { Issue.record("«sí pon mi playlist» debe seguir poniéndola") }
+    }
+
+    @Test("«no, mejor programa…»: la corrección se atiende, no la negación")
+    func correccion() {
+        #expect(Negation.strip("no pongas música, programa una reunión mañana") == .kept("programa una reunión mañana"))
+    }
+
+    // MARK: «Programa / programemos / agendemos» = agendar (pero «programar» código no)
+
+    @Test("«programemos algo para el calendario de mañana» pide agendar, y pregunta qué")
+    func programemos() {
+        #expect(ruta("necesito que programemos una ciertas cosas para el calendario de mañana") == .createTask(hasTitle: false))
+        #expect(ruta("programa una reunión mañana a las 9") == .createTask(hasTitle: true))
+        #expect(ruta("agendemos una salida para el viernes") == .createTask(hasTitle: true))
+        #expect(ruta("necesito que me programes una salida para mañana") == .createTask(hasTitle: true))
+    }
+
+    @Test("programar código no es agendar")
+    func programarCodigo() {
+        for q in ["voy a programar el front mañana", "estoy aprendiendo a programar", "quiero programar en Swift", "el programa se cerró"] {
+            #expect(!esCrear(ruta(q)), "«\(q)» es código, no una tarea")
+        }
+    }
+
+    // MARK: Abrir páginas y apps: directo (Diego, 19-nov-2026)
+
+    @Test("«abre gmail» y «gmail.com» abren la página")
+    func paginasWeb() {
+        #expect(ruta("abre gmail") == .openWeb(WebRequest(url: "https://mail.google.com", label: "Gmail")))
+        #expect(ruta("abre youtube en brave") == .openWeb(WebRequest(url: "https://www.youtube.com", label: "YouTube")))
+        #expect(ruta("abre gmail.com") == .openWeb(WebRequest(url: "https://gmail.com", label: "gmail.com")))
+        // La frase real (el dictado oyó «hable» por «abra»):
+        #expect(ruta("necesito que en Brave browser hable un link que se llame Gmail.com") == .openWeb(WebRequest(url: "https://gmail.com", label: "gmail.com")))
+        #expect(ruta("necesito que en Brave browser abra un link que se llame Gmail.com") == .openWeb(WebRequest(url: "https://gmail.com", label: "gmail.com")))
+    }
+
+    @Test("lo que NO es una página: correos, archivos y apps siguen su camino")
+    func noEsPagina() {
+        for q in ["mi correo es diego@gmail.com", "abre Jarvis.app", "abre el archivo notas.txt", "¿qué es gmail.com?", "gmail es lento hoy"] {
+            if case .openWeb = ruta(q) { Issue.record("«\(q)» no pide abrir una página") }
+        }
+        #expect(ruta("abre whatsapp") == .openApp("whatsapp"))
+        #expect(ruta("abre spotify") == .openApp("spotify"))
+    }
+
     // MARK: Lo que no sabe hacer
 
     @Test("dice claro que no puede, en vez de inventar una tarea")

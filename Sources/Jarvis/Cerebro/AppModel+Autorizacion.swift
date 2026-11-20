@@ -21,9 +21,32 @@ extension AppModel {
 
     // MARK: Entender la orden
 
+    /// «Abre WhatsApp»: abrir una app se hace directo, sin preguntar (Diego, 19-nov-2026). Los comandos SÍ siguen pidiendo tu sí.
     func offerOpenApp(_ name: String) -> String {
         guard let app = AppFinder.find(name) else { return ActionTalk.appNotFound(name) }
-        return ask(.openApp(name: app.name, path: app.path), question: ActionTalk.askOpenApp(app.name))
+        return openAppNow(name: app.name, path: app.path)
+    }
+
+    /// Una sola palabra que es el nombre exacto de una app instalada («WhatsApp», «Slack») la abre: antes pasaba al modelo, que
+    /// contestaba «no puedo ejecutar aplicaciones». nil si no parece un nombre de app.
+    func bareAppReply(_ q: String) -> String? {
+        let words = q.split(separator: " ")
+        guard (1...3).contains(words.count), !q.contains("?"), !Intent.isQuestion(q) else { return nil }
+        guard let app = AppFinder.find(q, strict: true) else { return nil }
+        return openAppNow(name: app.name, path: app.path)
+    }
+
+    private func openAppNow(name: String, path: String) -> String {
+        if ProjectLauncher.simulated {
+            RoutineConfig.abiertoEnPruebas.append("app:\(name)")
+            return ActionTalk.openedApp(name)
+        }
+        return ProjectLauncher.run("/usr/bin/open", ["-a", path]) ? ActionTalk.openedApp(name) : ActionTalk.couldNotOpenApp(name)
+    }
+
+    /// «Abre Gmail»: una página https en el navegador de routine.json (Brave), directo y sin preguntar.
+    func openWebNow(_ req: WebRequest) -> String {
+        RoutineConfig.load().openLinks([req.url]) == 1 ? WebTalk.opened(req.label) : WebTalk.couldNotOpen(req.label)
     }
 
     func offerCommand(_ req: CommandRequest) -> String {
@@ -65,12 +88,7 @@ extension AppModel {
     private func perform(_ action: PendingAction, say: @escaping (String) -> Void) {
         switch action {
         case .openApp(let name, let path):
-            if ProjectLauncher.simulated {
-                RoutineConfig.abiertoEnPruebas.append("app:\(name)")
-                say(ActionTalk.openedApp(name))
-            } else {
-                say(ProjectLauncher.run("/usr/bin/open", ["-a", path]) ? ActionTalk.openedApp(name) : ActionTalk.couldNotOpenApp(name))
-            }
+            say(openAppNow(name: name, path: path))
 
         case .runCommand(let command, let folder, let inWarp):
             if inWarp {

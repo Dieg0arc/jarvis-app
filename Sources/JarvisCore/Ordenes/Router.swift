@@ -45,8 +45,12 @@ public enum Router {
         case showClaude(Proyecto?)
         /// «Haz git pull en front y backend» / «sincroniza con GitHub»: Jarvis lo hace él mismo con git (solo avance rápido, sin pisar nada).
         case syncRepos(Proyecto?, only: String?)
-        /// «Abre Spotify»: una app de este Mac. Se pregunta antes de abrirla.
+        /// «Abre Spotify»: una app de este Mac. Se abre directo, sin preguntar (Diego, 19-nov-2026).
         case openApp(String)
+        /// «Abre Gmail» / «abre gmail.com en Brave»: una página web (solo https). Se abre directo, sin preguntar.
+        case openWeb(WebRequest)
+        /// Solo dijiste que NO a algo («no quiero la playlist»): no se hace y se acepta.
+        case dropped
         /// «Ejecuta el comando npm test en Fingest»: se muestra tal cual y se corre solo con tu sí.
         case runCommand(CommandRequest)
         /// Pegó rutas o enlaces hablando de «el proyecto», pero no dijo cómo se llama: se lo pregunta (no adivina un nombre).
@@ -78,6 +82,14 @@ public enum Router {
         "crea", "crear", "creame", "agrega", "agregar", "agregame", "anade", "anadir", "anademe",
         "anota", "anotar", "anotame", "apunta", "apuntar", "apuntame", "registra", "registrar", "registrame",
         "ingresa", "agendame", "agenda", "agendar", "programame",
+        "agendemos", "agendes", "agende", "agendarme",
+    ]
+    /// «Programa / programemos…»: también es agendar, PERO solo con una cita a la vista (reunión, salida, calendario…): para un
+    /// estudiante de software «voy a programar el front» es código, no una tarea.
+    private static let scheduleVerbs: Set<String> = ["programa", "programar", "programame", "programarme", "programemos", "programes", "programen"]
+    private static let scheduleNouns = [
+        "reunion", "reuniones", "salida", "salidas", "cita", "citas", "evento", "eventos", "recordatorio", "recordatorios", "calendario",
+        "agenda", "llamada", "entrevista", "compromiso", "compromisos", "actividad", "actividades", "cumpleanos",
     ]
     private static let reminderPhrases = [
         "recuerdame", "recuerda me", "recordarme", "nueva tarea", "una tarea para", "una tarea que", "una tarea de",
@@ -110,13 +122,19 @@ public enum Router {
     private static let musicWords = ["playlist", "musica", "cancion", "canciones", "spotify", "volumen"]
 
     public static let cantDoMessage =
-        "Eso todavía no puedo hacerlo, señor. Puedo manejar sus tareas, contarle su día, reproducir su playlist, abrir su universidad (Moodle, Q10 y GitHub), abrir sus proyectos, abrir apps y correr comandos (siempre con su permiso), escribirle una instrucción a Claude Code en un proyecto y contarle novedades de IA o del gym."
+        "Eso todavía no puedo hacerlo, señor. Puedo manejar sus tareas, contarle su día, reproducir su playlist, abrir su universidad (Moodle, Q10 y GitHub), abrir sus proyectos, abrir apps y páginas web, correr comandos (con su permiso), escribirle una instrucción a Claude Code en un proyecto y contarle novedades de IA o del gym."
 
     // MARK: Decidir
 
     public static func decide(_ text: String, hasRecentContext: Bool = false, projects: ProjectBook = ProjectBook(), lastProject: String? = nil,
                               inspect: PathInspector = { _ in .missing }) -> Route {
-        let text = ActionTalk.normalizeDictation(text)             // «get pool» → «git pull»
+        var text = ActionTalk.normalizeDictation(text)             // «get pool» → «git pull»
+        // Lo que NIEGAS no se hace («no quiero que pongas mi playlist y programa una reunión» → solo la reunión).
+        switch Negation.strip(text) {
+        case .unchanged: break
+        case .kept(let rest): text = rest
+        case .dropped: return .dropped
+        }
         let t = spaced(text)
         let w = words(text)
         guard !w.isEmpty else { return .chat }
@@ -156,8 +174,12 @@ public enum Router {
         if ProjectTalk.givesDataWithoutName(text) { return .askProjectName }
         if ProjectTalk.asksAboutProjects(text) { return .projectsInfo(ProjectTalk.projectsInfo(text, book: projects)) }
 
+        // Páginas web («abre Gmail», «gmail.com en Brave»): directo, sin preguntar. Después de enseñar proyectos (un enlace pegado
+        // no es una orden de abrir) y antes de «tengo que…», de crear tareas y de abrir apps.
+        if !isQuestion || isPolite, let web = WebTalk.request(text) { return .openWeb(web) }
+
         // 3) Crear una tarea: SOLO si lo pides explícito
-        if createCue(t, w) && !isQuestion {
+        if (createCue(t, w) || scheduleCue(t, w)) && !isQuestion {
             // «agrega esta canción a mi playlist» no es una tarea
             if musicWords.contains(where: { t.contains(" \($0) ") }) { return .cantDo }
             return .createTask(hasTitle: creationTitle(text) != nil)
@@ -238,7 +260,17 @@ public enum Router {
         return has(t, reminderPhrases) || has(t, pendingPhrases)
     }
 
+    /// «Programemos una reunión mañana», «agendemos una salida»: agendar algo. Con el infinitivo («programar») hace falta una cita
+    /// a la vista; con una orden («programa…», «programemos…») basta con decir para cuándo.
+    static func scheduleCue(_ t: String, _ w: [String]) -> Bool {
+        guard let verb = w.first(where: { scheduleVerbs.contains($0) }) else { return false }
+        if has(t, scheduleNouns) { return true }
+        guard verb != "programar", verb != "programarme" else { return false }
+        return matches(t, " para (hoy|manana|pasado manana|el (lunes|martes|miercoles|jueves|viernes|sabado|domingo)) ")
+    }
+
     private static let fillers: Set<String> = [
+        "necesito", "quiero", "ciertas", "ciertos", "cosas", "calendario", "agenda", "manana", "hoy", "pasado",
         "tarea", "una", "un", "la", "el", "esa", "ese", "esta", "este", "eso", "esto", "que", "para", "me", "por", "favor",
         "nueva", "nuevo", "otra", "otro", "pendiente", "tengo", "algo", "cosa", "recordatorio", "de", "a", "mi", "diga",
         "llame", "llamada", "se", "jarvis", "puedes", "podrias", "como", "lo", "las", "los", "al", "en", "mas", "haces", "haz", "hazme", "hacer",
@@ -246,7 +278,7 @@ public enum Router {
 
     /// El nombre de la tarea que pidió crear, si lo dijo («anota comprar café» → «comprar café»).
     public static func creationTitle(_ text: String) -> String? {
-        let w = words(text).filter { !createVerbs.contains($0) && !["recuerdame", "recuerda", "recordarme"].contains($0) }
+        let w = words(text).filter { !createVerbs.contains($0) && !scheduleVerbs.contains($0) && !["recuerdame", "recuerda", "recordarme"].contains($0) }
         let meaningful = w.filter { !fillers.contains($0) && $0.count >= 3 }
         return meaningful.isEmpty ? nil : w.joined(separator: " ")
     }

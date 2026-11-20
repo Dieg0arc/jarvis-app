@@ -24,8 +24,9 @@ enum AppFinder {
 
     /// La app que mejor coincide con lo que dijiste («spotify», «notas», «visual studio code»). Mira el nombre del archivo y el nombre
     /// que se ve en tu idioma. nil si ninguna se parece.
-    static func find(_ query: String) -> (name: String, path: String)? {
-        let alias = spanishNames[Intent.fold(query).lowercased().trimmingCharacters(in: .whitespaces)]
+    /// `strict`: para una palabra suelta («WhatsApp»): sin alias en español y solo el nombre exacto (o que empiece así, con 5+ letras).
+    static func find(_ query: String, strict: Bool = false) -> (name: String, path: String)? {
+        let alias = strict ? nil : spanishNames[Intent.fold(query).lowercased().trimmingCharacters(in: .whitespaces)]
         if let alias, let found = find(alias) { return found }
         let q = fold(query)
         guard q.count >= 2 else { return nil }
@@ -40,8 +41,8 @@ enum AppFinder {
                     let n = fold(name)
                     let score: Int
                     if n == q { score = 100 }
-                    else if n.hasPrefix(q) && q.count >= 3 { score = 60 - min(n.count - q.count, 40) }
-                    else if q.count >= 4 && n.contains(q) { score = 30 - min(n.count - q.count, 25) }
+                    else if n.hasPrefix(q) && q.count >= (strict ? 5 : 3) { score = 60 - min(n.count - q.count, 40) }
+                    else if !strict && q.count >= 4 && n.contains(q) { score = 30 - min(n.count - q.count, 25) }
                     else { continue }
                     if best == nil || score > best!.score { best = (score, shown.isEmpty ? file : shown, path) }
                 }
