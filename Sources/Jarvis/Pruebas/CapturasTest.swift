@@ -16,6 +16,48 @@ enum CapturasTest {
         try? FileManager.default.removeItem(atPath: d)
         let check = SondaTest.check
         let m = AppModel()
+        // JARVIS_DISPONIBLE=1: el flujo de las tres cajitas hablando: cuánto hay en «Mes», cuándo cobra, la tarjeta, un gasto, y «cuánto puedo gastar».
+        if env["JARVIS_DISPONIBLE"] != nil {
+            func decir(_ frase: String) -> String {
+                let n = m.chat.count
+                m.input = frase
+                m.sendMessage(byVoice: false)
+                return m.chat.dropFirst(n + 1).last?.text ?? ""
+            }
+            print("== Hablarle de la plata: Mes, cobro, tarjeta, un gasto y «cuánto puedo gastar» ==")
+            var r = decir("cuánto puedo gastar hoy")
+            print("   Jarvis: \(r)")
+            check(r.contains("Todavía no sé cuánto tiene en su cajita de Mes"), "sin datos pide la cajita de Mes")
+            r = decir("en la cajita de mes tengo 720 mil")
+            print("   Jarvis: \(r)")
+            check(r.hasPrefix("Listo, señor. En «Mes» tiene $720.000") && r.contains("Dígame qué día cobra"), "guarda Mes y pide el día de cobro")
+            r = decir("me pagan el 28")
+            print("   Jarvis: \(r)")
+            check(r.contains("Su fecha de cobro es el 28") && r.contains("hoy puede gastar máximo") || r.contains("hoy es su día de cobro"), "guarda el cobro y dice cuánto por día")
+            for msg in ["mi tarjeta: deuda $473.670; cupo $1.454.330; corte 28 nov"] { m.input = msg; m.sendMessage(byVoice: false) }
+            if let c = m.chat.last(where: { $0.proposal?.kind == .card }) { m.confirm(c) }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            r = decir("¿cuánto tengo disponible para gastarme?")
+            print("   Jarvis: \(r)")
+            check(r.contains("$246.330") && r.contains("$473.670 que debe en la tarjeta") && r.contains("$720.000 de la cajita Mes"), "720.000 − 473.670 = $246.330 disponibles")
+            try? await Task.sleep(nanoseconds: 1_100_000_000)          // el gasto tiene que ser DESPUÉS de actualizar
+            m.input = "gasté 30 mil en almuerzo"; m.sendMessage(byVoice: false)
+            if let c = m.chat.last(where: { $0.proposal?.kind == .expense }) { m.confirm(c) }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            if case .done(let t)? = m.chat.last(where: { $0.proposal?.kind == .expense })?.proposal?.status {
+                print("   Tarjeta: \(t)")
+                check(t.contains("Le quedan $216.330"), "al anotar el gasto dice cuánto le queda: 246.330 − 30.000")
+            } else { check(false, "el gasto quedó anotado") }
+            r = decir("¿puedo gastar 500 mil?")
+            print("   Jarvis: \(r)")
+            check(r.hasPrefix("No le conviene"), "no le alcanza para 500 mil")
+            r = decir("puedo gastar 100 mil")
+            print("   Jarvis: \(r)")
+            check(r.hasPrefix("Sí, señor: le quedarían $116.330"), "para 100 mil sí: 216.330 − 100.000")
+            check(abs((m.disponible?.disponible ?? 0) - 216_330) < 1, "el panel de Gastos mostraría \(m.disponible?.disponible ?? 0) disponibles")
+            print(SondaTest.bad == 0 ? "\nTODO BIEN" : "\nMAL: \(SondaTest.bad) comprobación(es) fallaron")
+            return
+        }
         // JARVIS_CORTE=1: las frases de Diego sobre el corte de la tarjeta, escritas en el chat: se guarda SOLO (es una orden suya).
         if env["JARVIS_CORTE"] != nil {
             print("== «Mi fecha de corte es el 28… avísame dos días antes» → Jarvis lo guarda solo ==")

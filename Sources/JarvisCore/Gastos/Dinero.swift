@@ -17,12 +17,19 @@ public struct DineroBook: Codable, Equatable {
     public var cajitas: [Cajita]
     public var actualizado: Date?
     public var corte: CorteRecordatorio?
+    /// El día del mes en que te pagan (tu «fecha de cobro»): hasta ahí te tiene que alcanzar la cajita de gastar.
+    public var cobroDia: Int?
+    /// Cuándo se actualizaron por última vez las cajitas y la tarjeta: lo que gastes DESPUÉS se resta de lo disponible.
+    public var cajitasAl: Date?
+    public var tarjetaAl: Date?
 
-    public init(tarjeta: CardSummary? = nil, cajitas: [Cajita] = [], actualizado: Date? = nil, corte: CorteRecordatorio? = nil) {
+    public init(tarjeta: CardSummary? = nil, cajitas: [Cajita] = [], actualizado: Date? = nil, corte: CorteRecordatorio? = nil,
+                cobroDia: Int? = nil, cajitasAl: Date? = nil, tarjetaAl: Date? = nil) {
         self.tarjeta = tarjeta; self.cajitas = cajitas; self.actualizado = actualizado; self.corte = corte
+        self.cobroDia = cobroDia; self.cajitasAl = cajitasAl; self.tarjetaAl = tarjetaAl
     }
 
-    public var isEmpty: Bool { tarjeta == nil && cajitas.isEmpty && corte == nil }
+    public var isEmpty: Bool { tarjeta == nil && cajitas.isEmpty && corte == nil && cobroDia == nil }
 
     /// El día del mes en que corta la tarjeta: el que dijiste hablando, o el de la captura.
     public var corteDia: Int? { corte?.dia ?? tarjeta?.corteDia }
@@ -46,7 +53,19 @@ public struct DineroBook: Codable, Equatable {
     /// Cuándo es el próximo corte (a partir de hoy). Se repite TODOS los meses el mismo día (en un mes más corto, el último día).
     /// nil si no se conoce el día.
     public func nextCut(from now: Date, calendar cal: Calendar = .current) -> Date? {
-        guard let day = corteDia, (1...31).contains(day) else { return nil }
+        guard let day = corteDia else { return nil }
+        return Self.next(day: day, from: now, calendar: cal)
+    }
+
+    /// La próxima fecha de cobro (hoy cuenta). Se repite todos los meses.
+    public func nextPayday(from now: Date, calendar cal: Calendar = .current) -> Date? {
+        guard let day = cobroDia else { return nil }
+        return Self.next(day: day, from: now, calendar: cal)
+    }
+
+    /// La próxima vez que cae ese día del mes (hoy cuenta); en un mes más corto, el último día.
+    static func next(day: Int, from now: Date, calendar cal: Calendar) -> Date? {
+        guard (1...31).contains(day) else { return nil }
         let today = cal.startOfDay(for: now)
         func cut(inMonths offset: Int) -> Date? {
             guard let base = cal.date(byAdding: .month, value: offset, to: today) else { return nil }
@@ -148,8 +167,19 @@ public enum DineroAnswers {
     private static let empty = "Todavía no me ha dicho cuánto tiene, señor. Arrástreme al chat las capturas de sus cajitas y de su tarjeta y las anoto."
 
     /// Respuestas con lo guardado, sin modelo. nil si la frase no pregunta por tu plata.
-    public static func answer(_ text: String, book: DineroBook, now: Date, calendar cal: Calendar = .current) -> String? {
+    public static func answer(_ text: String, book: DineroBook, now: Date, gastos: [Gasto] = [], calendar cal: Calendar = .current) -> String? {
         let t = fold(text)
+        // «¿Cuánto puedo gastar hoy?», «¿cuánto tengo disponible?», «¿puedo gastar 80 mil?»: la cajita Mes menos la tarjeta, por día hasta el cobro.
+        let spendQuestion = has(t, ["cuanto puedo gastar", "cuanto me puedo gastar", "cuanto tengo disponible", "cuanto tengo para gastar", "cuanto me queda para gastar",
+                                    "cuanto me queda del mes", "cuanto gasto por dia", "plata disponible", "disponible para gastar", "cuanto me alcanza",
+                                    "cuanta plata tengo disponible", "cuanta plata puedo gastar", "cuanto puedo gastar por dia", "cuanto tengo de disponible"])
+        let wantsToSpend = MoneyTalk.canSpend(text)
+        if spendQuestion || wantsToSpend != nil {
+            guard let d = Presupuesto.calcular(book: book, gastos: gastos, now: now, calendar: cal) else {
+                return "Todavía no sé cuánto tiene en su cajita de Mes, señor. Dígame, por ejemplo: «en la cajita de mes tengo 720 mil»."
+            }
+            return wantsToSpend.map { Presupuesto.canSpend($0, d) } ?? Presupuesto.text(d)
+        }
         let general = has(t, ["cuanto tengo en general", "cuanta plata tengo", "cuanto dinero tengo", "mi plata", "como estoy de plata", "como voy de plata",
                               "mi situacion financiera", "cual es mi situacion", "cuanto tengo en total", "como estoy de dinero"])
         let savings = has(t, ["cuanto tengo ahorrado", "cuanto tengo en ahorro", "cuanto tengo en ahorros", "cuanto tengo en las cajitas", "cuanto tengo en cajitas",

@@ -14,6 +14,11 @@ extension AppModel {
             awaitingCutDay = false
             if let day = CardTalk.plainDay(q) { say(applyCut(day: day, daysBefore: nil)); return true }
         }
+        // «Me pagan el 28» / «en la cajita de mes tengo 720 mil»: lo guarda Jarvis al decirlo y te cuenta cuánto puedes gastar.
+        if let money = MoneyTalk.parse(q) {
+            say(applyMoney(money))
+            return true
+        }
         if let order = CardTalk.parse(q) {
             switch order {
             case .setCut(let day, let before):
@@ -29,7 +34,7 @@ extension AppModel {
             return true
         }
         // «¿Cuánto tengo en general?», «¿cuánto debo?», «¿cuánto tengo en metas?»: lo contesta el código con lo que anotaste.
-        if let answer = DineroAnswers.answer(q, book: dinero.book, now: Clock.now) {
+        if let answer = DineroAnswers.answer(q, book: dinero.book, now: Clock.now, gastos: gastos.book.gastos) {
             say(answer)
             return true
         }
@@ -46,6 +51,25 @@ extension AppModel {
             return true
         }
         return false
+    }
+
+    /// Lo que puede gastar ahora (la cajita Mes − la tarjeta − lo gastado después, por día hasta el cobro). nil si falta la cajita de Mes.
+    var disponible: Disponible? { Presupuesto.calcular(book: dinero.book, gastos: gastos.book.gastos, now: Clock.now) }
+
+    /// «Me pagan el 28» / «en la cajita de mes tengo 720 mil»: se guarda al decirlo y se cuenta cuánto queda para gastar.
+    func applyMoney(_ order: MoneyOrder) -> String {
+        switch order {
+        case .setPayday(let day):
+            let r = dinero.setCobro(dia: day)
+            guard r.ok else { return r.text }
+            return "Listo, señor. Su fecha de cobro es el \(day) de cada mes." + (disponible.map { " " + Presupuesto.text($0) } ?? "")
+        case .setCajita(let role, let saldo):
+            let r = dinero.setCajita(role: role, saldo: saldo)
+            guard r.ok else { return r.text }
+            let name = dinero.book.cajitas.first { Presupuesto.role(of: $0) == role }?.name ?? "la cajita"
+            let base = "Listo, señor. En «\(name)» tiene \(Pesos.format(Int(saldo.rounded())))."
+            return role == .mes ? base + (disponible.map { " " + Presupuesto.text($0) } ?? "") : base
+        }
     }
 
     /// Guarda el día de corte (cada mes) y cuántos días antes avisar, y lo cuenta: cuándo es el próximo corte y cuándo te va a avisar.
@@ -69,7 +93,10 @@ extension AppModel {
         switch p.kind {
         case .expense:
             let cat = ExpenseCategory(rawValue: p.category) ?? .otros
-            return gastos.add(ExpenseDraft(amount: p.amount, category: cat, note: p.note, date: p.expenseDate ?? Clock.now))
+            let r = gastos.add(ExpenseDraft(amount: p.amount, category: cat, note: p.note, date: p.expenseDate ?? Clock.now))
+            // Después de anotar un gasto, cuánto le queda para gastar hasta el cobro.
+            if r.ok, let d = disponible { return (true, r.text + " · " + Presupuesto.short(d)) }
+            return r
         case .budget:
             return gastos.setBudget(p.amount)
         case .importExpenses:

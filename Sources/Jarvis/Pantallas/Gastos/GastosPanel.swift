@@ -57,7 +57,9 @@ struct GastosPanel: View {
             let plata = model.dinero.book
             if !plata.isEmpty {
                 let peso: (Double) -> String = { Pesos.format(Int($0.rounded())) }
-                let partes = [plata.cajitas.isEmpty ? nil : "Ahorro \(peso(plata.ahorrado))",
+                let libre = model.disponible
+                let partes = [libre.map { $0.disponible > 0 ? "Disponible \(peso($0.disponible))" + ($0.porDia.map { " · máx. \(peso($0)) hoy" } ?? "") : "Sin plata disponible" },
+                              plata.cajitas.isEmpty ? nil : "En cajitas \(peso(plata.ahorrado))",
                               plata.tarjeta.map { "Debe \(peso($0.deuda)) en la tarjeta" },
                               plata.tarjeta?.cupo.map { "Cupo \(peso($0))" }].compactMap { $0 }
                 Text(partes.joined(separator: " · ")).jfont(13, .medium).foregroundStyle(Theme.cyan.opacity(0.85))
