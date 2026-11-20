@@ -14,6 +14,11 @@ extension AppModel {
             awaitingCutDay = false
             if let day = CardTalk.plainDay(q) { say(applyCut(day: day, daysBefore: nil)); return true }
         }
+        // «Dígame qué día cobra» → «el 28»: es la respuesta (antes se iba al modelo, que se inventaba una cifra).
+        if awaitingPayday {
+            awaitingPayday = false
+            if let day = CardTalk.plainDay(q) { say(applyMoney(.setPayday(day))); return true }
+        }
         // «Me pagan el 28» / «en la cajita de mes tengo 720 mil»: lo guarda Jarvis al decirlo y te cuenta cuánto puedes gastar.
         if let money = MoneyTalk.parse(q) {
             say(applyMoney(money))
@@ -35,6 +40,7 @@ extension AppModel {
         }
         // «¿Cuánto tengo en general?», «¿cuánto debo?», «¿cuánto tengo en metas?»: lo contesta el código con lo que anotaste.
         if let answer = DineroAnswers.answer(q, book: dinero.book, now: Clock.now, gastos: gastos.book.gastos) {
+            if dinero.book.cobroDia == nil, answer.contains("qué día cobra") { awaitingPayday = true }
             say(answer)
             return true
         }
@@ -58,6 +64,12 @@ extension AppModel {
 
     /// «Me pagan el 28» / «en la cajita de mes tengo 720 mil»: se guarda al decirlo y se cuenta cuánto queda para gastar.
     func applyMoney(_ order: MoneyOrder) -> String {
+        let text = applyMoneyText(order)
+        if dinero.book.cobroDia == nil, text.contains("qué día cobra") { awaitingPayday = true }
+        return text
+    }
+
+    private func applyMoneyText(_ order: MoneyOrder) -> String {
         switch order {
         case .setPayday(let day):
             let r = dinero.setCobro(dia: day)

@@ -22,6 +22,8 @@ final class AppModel: ObservableObject {
     let dinero = DineroStore()
     /// Jarvis acaba de preguntar «¿qué día corta su tarjeta?»: tu próxima frase («el 28») es la respuesta.
     var awaitingCutDay = false
+    /// Jarvis acaba de pedir «dígame qué día cobra»: tu próxima frase («el 28») es la respuesta.
+    var awaitingPayday = false
 
     @Published var chat: [ChatMessage] = []
     @Published var input = ""

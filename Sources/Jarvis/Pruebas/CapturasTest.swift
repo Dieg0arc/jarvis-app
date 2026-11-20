@@ -55,6 +55,31 @@ enum CapturasTest {
             print("   Jarvis: \(r)")
             check(r.hasPrefix("Sí, señor: le quedarían $116.330"), "para 100 mil sí: 216.330 − 100.000")
             check(abs((m.disponible?.disponible ?? 0) - 216_330) < 1, "el panel de Gastos mostraría \(m.disponible?.disponible ?? 0) disponibles")
+
+            print("\n== Tu captura: pregunta, Jarvis pide el día de cobro, y «El 28» es la respuesta (antes se iba al modelo) ==")
+            try? FileManager.default.removeItem(atPath: d)
+            let m3 = AppModel()
+            func dec3(_ frase: String) -> String {
+                let n = m3.chat.count
+                m3.input = frase
+                m3.sendMessage(byVoice: false)
+                return m3.chat.dropFirst(n + 1).last?.text ?? ""
+            }
+            _ = dec3("en la cajita de mes tengo 720.525")
+            m3.input = "mi tarjeta: deuda $473.670"; m3.sendMessage(byVoice: false)
+            if let c = m3.chat.last(where: { $0.proposal?.kind == .card }) { m3.confirm(c) }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            // El cobro lo borramos para repetir tu situación: ya tenía Mes y tarjeta, pero no el día de cobro.
+            let antes = dec3("Dime cuánta plata tengo disponible para el mes")
+            print("   Jarvis: \(antes)")
+            let alguno = m3.dinero.book.cobroDia != nil
+            check(antes.contains("Dígame qué día cobra") || alguno, "pide el día de cobro")
+            if !alguno {
+                let despues = dec3("El 28")
+                print("   Jarvis: \(despues)")
+                check(m3.dinero.book.cobroDia == 28 && despues.contains("Su fecha de cobro es el 28") && despues.contains("máximo"), "«El 28» quedó como el día de cobro y dice cuánto por día (no se inventa nada)")
+                check(!despues.contains("$473.670 disponibles"), "no repite el error de mezclar la deuda con lo disponible")
+            }
             print(SondaTest.bad == 0 ? "\nTODO BIEN" : "\nMAL: \(SondaTest.bad) comprobación(es) fallaron")
             return
         }
