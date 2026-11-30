@@ -23,7 +23,7 @@ extension TasksPanel {
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
-                .background(Capsule().fill(Color(hex: 0x141C30)))
+                .background(Capsule().fill(Theme.surfaceSoft))
                 .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
                 .padding(.bottom, 16)
                 .padding(.horizontal, 20)

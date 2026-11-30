@@ -33,6 +33,24 @@ struct PresupuestoTests {
         #expect(d.flatMap { $0.cobro }.map { Calendar.current.component(.day, from: $0) } == 28)
     }
 
+    @Test("la plata suelta en cuentas (fuera de las cajitas) también se puede gastar: Mes 0 + cuentas 500.000 − tarjeta 285.000")
+    func cuentaSuelta() {
+        var l = libro(mes: 0, deuda: 285_000)
+        l.cuenta = 500_000
+        let d = Presupuesto.calcular(book: l, gastos: [], now: at(20))
+        #expect(d?.mes == 0 && d?.cuenta == 500_000 && d?.disponible == 215_000)
+        #expect(d?.dias == 8 && d?.porDia == 26_875)
+        // lo que se gasta después de actualizar sigue restándose, y el texto dice de dónde sale
+        let d2 = Presupuesto.calcular(book: l, gastos: [gasto(15_000, at(20))], now: at(20))
+        #expect(d2?.disponible == 200_000)
+        #expect(d.map(Presupuesto.text)?.contains("sueltos en sus cuentas") == true)
+        // sin el dato (archivo viejo) todo queda como antes
+        #expect(Presupuesto.calcular(book: libro(mes: 0, deuda: 285_000), gastos: [], now: at(20))?.disponible == -285_000)
+        // un valor negativo nunca suma
+        l.cuenta = -10
+        #expect(Presupuesto.calcular(book: l, gastos: [], now: at(20))?.cuenta == 0)
+    }
+
     @Test("lo que gastas DESPUÉS de actualizar se resta; lo de antes ya estaba en los saldos")
     func gastosNuevos() {
         let d = Presupuesto.calcular(book: libro(), gastos: [gasto(50_000, at(20)), gasto(99_000, at(15))], now: at(20))
@@ -123,6 +141,70 @@ struct HablarDeLaPlataTests {
     }
 }
 
+/// Hoy 20 de noviembre, cobra el 28: iCloud el 21 (cuenta), Netflix el 28 (el día de cobro entra plata: no cuenta), Spotify en dólares el 25
+/// (no se suma), Gym el 5 (ya es del otro ciclo).
+private let fijos = LifeBook(subscriptions: [
+    .init(name: "iCloud", amount: 12_900, currency: "COP", day: 21),
+    .init(name: "Netflix", amount: 30_000, currency: "COP", day: 28),
+    .init(name: "Spotify", amount: 5, currency: "USD", day: 25),
+    .init(name: "Gym", amount: 90_000, currency: "COP", day: 5),
+])
+
+@Suite("Los pagos fijos que vienen antes del cobro se restan")
+struct PagosFijosTests {
+    @Test("iCloud mañana se resta de lo disponible; lo del día de cobro y del otro ciclo no")
+    func resta() {
+        let d = Presupuesto.calcular(book: libro(), gastos: [], now: at(20), life: fijos)!
+        #expect(d.fijos == 12_900 && d.fijosDetalle.count == 1 && d.fijosDetalle[0].hasPrefix("iCloud"))
+        #expect(d.disponible == 287_100 && d.porDia == 287_100 / 8)
+        #expect(d.fijosOtraMoneda.count == 1 && d.fijosOtraMoneda[0].hasPrefix("Spotify"))
+    }
+
+    @Test("sin libreta, o sin día de cobro, no se resta nada (no sé hasta cuándo contar)")
+    func sinDato() {
+        #expect(Presupuesto.calcular(book: libro(), gastos: [], now: at(20))!.fijos == 0)
+        let sin = Presupuesto.calcular(book: libro(cobro: nil), gastos: [], now: at(20), life: fijos)!
+        #expect(sin.fijos == 0 && sin.disponible == 300_000)
+    }
+
+    @Test("el texto dice qué se restó; y «¿estás teniendo en cuenta…?» lo explica sin inventar")
+    func texto() {
+        let d = Presupuesto.calcular(book: libro(), gastos: [], now: at(20), life: fijos)!
+        #expect(Presupuesto.text(d).contains("pagos fijos") && Presupuesto.text(d).contains("iCloud"))
+        let e = DineroAnswers.answer("estas teniendo en cuenta todo lo que tengo que pagar desde hoy hasta el 01?", book: libro(), now: at(20), life: fijos)
+        #expect(e?.contains("iCloud") == true && e?.contains("tarjeta") == true && e?.contains("dólares") == true)
+        let g = DineroAnswers.answer("jarvis dime cuanta plata puedo gastarme hoy", book: libro(), now: at(20), life: fijos)
+        #expect(g?.contains("287.100") == true || g?.contains("35.887") == true, "→ \(g ?? "nada")")
+    }
+
+    @Test("«ya pagué mi suscripción de iCloud» saca la tarjeta con su valor, no la lista de suscripciones")
+    func yaPague() {
+        for q in ["jarvis ya pague mi suscripcion de iCloud", "ya pagué iCloud", "ya me cobraron icloud"] {
+            guard case .draft(let d)? = PaidSubscription.match(q, life: fijos, now: at(20)) else { Issue.record("«\(q)» no lo entendió"); continue }
+            #expect(d.amount == 12_900 && d.category == .suscripciones && d.note == "iCloud")
+        }
+        // Spotify es en dólares: pide los pesos en vez de inventar una tasa.
+        if case .needsPesos(let m)? = PaidSubscription.match("ya pague spotify", life: fijos, now: at(20)) { #expect(m.contains("Spotify")) }
+        else { Issue.record("Spotify en dólares debía pedir los pesos") }
+        // Lo que NO es un aviso de pago.
+        #expect(PaidSubscription.match("cuándo pago iCloud", life: fijos, now: at(20)) == nil)
+        #expect(PaidSubscription.match("pagué 12.900 de iCloud", life: fijos, now: at(20)) == nil)
+        #expect(PaidSubscription.match("ya pagué el almuerzo", life: fijos, now: at(20)) == nil)
+        #expect(PaidSubscription.match("qué suscripciones tengo", life: fijos, now: at(20)) == nil)
+    }
+
+    @Test("una suscripción ya anotada como pagada deja de restarse como pendiente (sin contarla dos veces)")
+    func pagadaNoResta() {
+        let pago = Gasto(fecha: at(20), monto: 12_900, categoria: "Suscripciones", nota: "iCloud")
+        let d = Presupuesto.calcular(book: libro(), gastos: [pago], now: at(20), life: fijos)!
+        #expect(d.fijos == 0 && d.fijosDetalle.isEmpty, "fijos: \(d.fijos) \(d.fijosDetalle)")
+        // Un pago de otra suscripción, o de hace un mes, no la quita.
+        let otro = Gasto(fecha: at(20), monto: 30_000, categoria: "Suscripciones", nota: "Netflix")
+        let viejo = Gasto(fecha: at(20, 10), monto: 12_900, categoria: "Suscripciones", nota: "iCloud")
+        #expect(Presupuesto.calcular(book: libro(), gastos: [otro, viejo], now: at(20), life: fijos)!.fijos == 12_900)
+    }
+}
+
 @Suite("Preguntarle cuánto tiene para gastar")
 struct PreguntasDisponibleTests {
     func r(_ q: String, _ b: DineroBook = libro(), gastos: [Gasto] = []) -> String? { DineroAnswers.answer(q, book: b, now: at(20), gastos: gastos) }
@@ -132,6 +214,41 @@ struct PreguntasDisponibleTests {
         for q in ["¿cuánto tengo disponible para gastarme?", "cuánto puedo gastar hoy", "cuánto me queda del mes", "cuánta plata tengo disponible", "cuánto puedo gastar por día"] {
             #expect(r(q)?.contains("máximo $37.500") == true, "«\(q)» → \(r(q) ?? "nada")")
         }
+    }
+
+    @Test("otras palabras para lo mismo: «presupuesto máximo para hoy», «mi tope de hoy»; y lo ya gastado no cae aquí")
+    func otrasPalabras() {
+        for q in ["cuál es mi presupuesto máximo para hoy", "cuál es mi tope de hoy", "cuál es lo máximo que puedo gastar", "mi presupuesto diario"] {
+            #expect(r(q)?.contains("máximo $37.500") == true, "«\(q)» → \(r(q) ?? "nada")")
+        }
+        #expect(r("cuánto llevo gastado de mi presupuesto hoy") == nil)
+        #expect(r("cuál es mi presupuesto mensual") == nil)
+    }
+
+    @Test("«cuánta plata me queda disponible» y parecidas las contesta el código, no el modelo")
+    func meQueda() {
+        for q in ["cuanta plata me queda disponible", "cuánta plata me queda", "cuánto me sobra este mes", "cuánto dinero tengo disponible",
+                  "qué me queda disponible para hoy"] {
+            #expect(r(q)?.contains("máximo $37.500") == true, "«\(q)» → \(r(q) ?? "nada")")
+        }
+        // Con una letra mal escrita (el error real: «cuanta plara me queda»).
+        for q in ["cuanta plara me queda", "cuánta plta me queda disponible", "cuanto dinro me queda"] {
+            #expect(r(q)?.contains("máximo $37.500") == true, "«\(q)» → \(r(q) ?? "nada")")
+        }
+        // «solo dime el valor»: una frase con la cifra, sin el párrafo.
+        let corto = r("cuanta plata tengo disponible solo dime el valor")
+        #expect(corto == "Le quedan $300.000 disponibles, señor.", "→ \(corto ?? "nada")")
+        #expect(r("cuánto me queda de cupo")?.contains("máximo $37.500") != true)
+        #expect(r("cuánto me queda de tarea") == nil)
+    }
+
+    @Test("«sé puntual» pide la cifra corta; y una frase de SU plata que nadie entendió no se deja al modelo")
+    func puntualYRedDeSeguridad() {
+        for q in ["se puntual", "sé preciso", "más corto", "solo dime el valor", "puntual por favor"] { #expect(DineroAnswers.asksShort(q), "«\(q)»") }
+        #expect(!DineroAnswers.asksShort("sé puntual con la reunión de mañana a las tres y media en la universidad"))
+        #expect(!DineroAnswers.asksShort("qué hora es"))
+        for q in ["cuántos dólares tengo en mi saldo", "cuánta plata me queda de mi ahorro raro", "mi dinero donde está"] { #expect(DineroAnswers.isAboutMyMoney(q), "«\(q)»") }
+        for q in ["cuánto cuesta una Mac", "qué tareas tengo hoy", "háblame del proyecto", "abre Spotify"] { #expect(!DineroAnswers.isAboutMyMoney(q), "«\(q)»") }
     }
 
     @Test("«¿puedo gastar…?» dice si alcanza")

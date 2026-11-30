@@ -18,8 +18,7 @@ struct ContentView: View {
         GeometryReader { geo in
         let s = min(max(geo.size.width / 1500, 1), 1.4)
         ZStack {
-            LinearGradient(colors: [Theme.bgTop, Theme.bgBottom], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
+            AppBackground()
 
             VStack(spacing: 0) {
                 TopNav(module: $module, online: model.jarvis.online, overdue: HomeSummary.overdueCount(model.tasks.tasks),
@@ -38,13 +37,15 @@ struct ContentView: View {
                         case .home:
                             HomeView(model: model, module: $module)
                         case .tasks:
-                            moduleBody { TasksPanel(store: model.tasks) }
+                            moduleBody { TasksPanel(store: model.tasks, pomodoro: model.pomodoro) }
                         case .agenda:
                             moduleBody { AgendaPanel(calendar: model.calendar, tasks: model.tasks.tasks) }
                         case .chat:
                             ChatStage(model: model)
                         case .gastos:
                             GastosPanel(model: model)
+                        case .pomodoro:
+                            moduleBody { PomodoroPanel(pomodoro: model.pomodoro, store: model.tasks, onGoTasks: { module = .tasks }) }
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -56,6 +57,11 @@ struct ContentView: View {
                 .padding(.bottom, 24)
             }
             .animation(.smooth(duration: 0.45), value: module)
+
+            // El pomodoro DENTRO de la app (abajo a la derecha, en todas las pantallas) mientras Jarvis está al frente;
+            // cuando Jarvis queda atrás, se ve la ventanita flotante.
+            PomodoroOverlay(pomodoro: model.pomodoro, module: $module)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         }
         .environment(\.uiScale, s)
         }

@@ -13,6 +13,7 @@ import JarvisCore
 @MainActor
 final class AppModel: ObservableObject {
     let tasks = TaskStore()
+    let pomodoro = PomodoroStore()
     let jarvis = JarvisClient()
     let calendar = CalendarStore()
     let voice = VoiceService()
@@ -24,6 +25,10 @@ final class AppModel: ObservableObject {
     var awaitingCutDay = false
     /// Jarvis acaba de pedir «dígame qué día cobra»: tu próxima frase («el 28») es la respuesta.
     var awaitingPayday = false
+    /// Las compras de un día que Jarvis acaba de listar numeradas: tu próxima frase («la 1, 2 y 3 son del 19») dice cuáles cambian de día.
+    var dateFixIds: [UUID] = []
+    /// ¿Lo último que Jarvis contestó fue de tu plata? Entonces «sé puntual» pide la cifra sola.
+    var moneyFollowUp = false
 
     @Published var chat: [ChatMessage] = []
     @Published var input = ""
@@ -119,6 +124,8 @@ final class AppModel: ObservableObject {
         }
         life = LifeFile.load()
         tasks.life = life
+        Notifier.shared.start()
+        pomodoro.onCompleted = { [weak self] id, title in self?.finishPomodoroTask(id: id, title: title) }
         Task { await watchClasses() }
         tasks.load()
         tasks.refresh()

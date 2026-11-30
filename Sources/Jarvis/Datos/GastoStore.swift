@@ -35,6 +35,21 @@ final class GastoStore: ObservableObject {
         return (true, "Anotado: \(Pesos.format(d.amount)) en \(d.category.rawValue)")
     }
 
+    /// Suma un ingreso (plata que entró). Va aparte de los gastos y deja una copia de seguridad antes de escribir.
+    func addIncome(_ d: IncomeDraft) -> (ok: Bool, text: String) {
+        var next = book
+        next.ingresos.append(Ingreso(fecha: d.date, monto: d.amount, nota: d.note))
+        if FileManager.default.fileExists(atPath: file.path) {
+            let backup = file.appendingPathExtension("bak")
+            try? FileManager.default.removeItem(at: backup)
+            try? FileManager.default.copyItem(at: file, to: backup)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+        }
+        guard save(next) else { return (false, "No pude guardar el ingreso. Revise que exista la carpeta openjarvis-local.") }
+        book = next
+        return (true, "Anotado: +\(Pesos.format(d.amount)) en la cajita Mes")
+    }
+
     /// ¿Ya está anotado? Mismo monto, mismo comercio y casi la misma hora.
     func isDuplicate(_ d: ExpenseDraft) -> Bool {
         func key(_ note: String) -> String { note.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased() }
@@ -64,6 +79,32 @@ final class GastoStore: ObservableObject {
         book = next
         let total = drafts.reduce(0) { $0 + $1.amount }
         return (true, "Anotadas \(added) compras (\(Pesos.format(total)))" + (repeated > 0 ? " · \(repeated) ya estaban" : ""))
+    }
+
+    /// «La 1, 2 y 3 son del 19»: cambia el DÍA de esas compras (`dia`); la hora en que se anotaron (`fecha`) no se toca, así lo disponible
+    /// sigue restando bien. Solo se llama con tu clic en la tarjeta. No borra nada y deja una copia de seguridad antes de escribir.
+    func moveDays(_ moves: [ExpenseMove]) -> (ok: Bool, text: String) {
+        var next = book
+        var moved = 0
+        for m in moves {
+            guard let i = next.gastos.firstIndex(where: { $0.id == m.id }) else { continue }
+            next.gastos[i].dia = m.to
+            moved += 1
+        }
+        guard moved > 0 else { return (false, "No encontré esas compras: ya no están anotadas.") }
+        if FileManager.default.fileExists(atPath: file.path) {
+            let backup = file.appendingPathExtension("bak")
+            try? FileManager.default.removeItem(at: backup)
+            try? FileManager.default.copyItem(at: file, to: backup)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+        }
+        guard save(next) else { return (false, "No pude guardar el cambio de día. Revise que exista la carpeta openjarvis-local.") }
+        book = next
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "es_ES")
+        f.dateFormat = "d 'de' MMMM"
+        let day = moves.first.map { f.string(from: $0.to) } ?? ""
+        return (true, moved == 1 ? "Listo: 1 compra pasó al \(day)" : "Listo: \(moved) compras pasaron al \(day)")
     }
 
     func setBudget(_ amount: Int) -> (ok: Bool, text: String) {

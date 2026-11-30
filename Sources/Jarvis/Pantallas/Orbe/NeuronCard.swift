@@ -61,8 +61,9 @@ struct NeuronCard: View {
             input
                 .padding(16)
         }
-        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color(hex: 0x0B0E13)))
-        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(Color.white.opacity(0.07), lineWidth: 1))
+        // Detrás de la neurona el cristal es más oscuro, para que las luces de la neurona resalten.
+        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(Color.black.opacity(0.38)))
+        .glass(radius: 26)
         .onAppear {
             guard !appeared else { return }
             withAnimation(.spring(response: 0.9, dampingFraction: 0.82).delay(0.1)) { appeared = true }

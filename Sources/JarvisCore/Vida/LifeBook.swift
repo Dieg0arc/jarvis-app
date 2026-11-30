@@ -190,6 +190,36 @@ public struct LifeBook: Codable, Equatable, Sendable {
         }.sorted { ($0.date, $0.name) < ($1.date, $1.name) }
     }
 
+    /// Lo que se te cobra desde hoy (cuenta) hasta ANTES de `until` (el día de cobro entra plata nueva, así que ese día no se resta).
+    /// `cop` suma los de pesos; los de otra moneda (dólares) no se convierten sin inventar una tasa: van aparte en `otraMoneda`.
+    /// `paid`: los gastos anotados; una suscripción que ya anotaste como pagada («ya pagué iCloud») no se cuenta como pendiente.
+    public func pendingCharges(now: Date, before until: Date, paid: [Gasto] = [], calendar: Calendar = .current)
+        -> (cop: Double, detalle: [String], otraMoneda: [String]) {
+        let today = calendar.startOfDay(for: now)
+        var cop = 0.0, detalle: [String] = [], otra: [String] = []
+        for s in subscriptions {
+            let days = calendar.range(of: .day, in: .month, for: today)?.count ?? 28
+            var c = calendar.dateComponents([.year, .month], from: today)
+            c.day = min(max(s.day, 1), days)
+            var d = calendar.date(from: c) ?? today
+            if d < today, let next = calendar.date(byAdding: .month, value: 1, to: today) {
+                let nd = calendar.range(of: .day, in: .month, for: next)?.count ?? 28
+                var nc = calendar.dateComponents([.year, .month], from: next)
+                nc.day = min(max(s.day, 1), nd)
+                d = calendar.date(from: nc) ?? d
+            }
+            guard d < until else { continue }
+            if PaidSubscription.isPaid(s, gastos: paid, dueOn: d, calendar: calendar) { continue }
+            if s.currency.uppercased() == "COP" || s.currency.isEmpty {
+                cop += s.amount
+                detalle.append("\(s.name) \(Self.money(s.amount, s.currency))")
+            } else {
+                otra.append("\(s.name) \(Self.money(s.amount, s.currency))")
+            }
+        }
+        return (cop, detalle, otra)
+    }
+
     /// ¿Este recordatorio es una de tus suscripciones («Crunchy» = Crunchyroll)? Entonces es un cobro, no una tarea.
     /// Cuenta si el título es igual al nombre, o casi (el uno empieza con el otro y difieren en 4 letras o menos).
     public func isSubscription(title: String) -> Bool {
@@ -200,6 +230,13 @@ public struct LifeBook: Codable, Equatable, Sendable {
             let (short, long) = t.count <= n.count ? (t, n) : (n, t)
             return short.count >= 4 && long.hasPrefix(short) && long.count - short.count <= 4
         }
+    }
+
+    /// ¿Este recordatorio es el pago de la tarjeta de crédito («Tarjeta Credito», «Pagar tarjeta de crédito»)?
+    /// Esa tarjeta ya la cuida la pestaña Gastos (corte, deuda, avisos): es un cobro, no una tarea.
+    public static func isCardCharge(title: String) -> Bool {
+        let t = Intent.fold(title).lowercased()
+        return t.contains("tarjeta") && t.contains("credito")
     }
 
     /// «$12.900» · «20 dólares».
@@ -285,12 +322,25 @@ public struct LifeBook: Codable, Equatable, Sendable {
     }
 
     /// Lo que se escribe en el chat (nunca se dice en voz) cuando se detecta una clase.
-    public func classNotice(_ s: Slot, now: Date, calendar: Calendar = .current) -> String {
+    /// `alreadyOpen` = los nombres («Moodle», «Q10», «GitHub») que ya estaban abiertos: esos no se abren de nuevo y el aviso lo dice.
+    public func classNotice(_ s: Slot, now: Date, calendar: Calendar = .current, alreadyOpen: [String] = []) -> String {
         let m = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+        let tail = Self.openingText(alreadyOpen: alreadyOpen)
         if m < (s.startMinutes ?? 0) {
-            return "Su clase «\(s.name)» empieza a las \(Self.at(s.startMinutes ?? 0)), señor. Le abro Moodle, Q10 y GitHub."
+            return "Su clase «\(s.name)» empieza a las \(Self.at(s.startMinutes ?? 0)), señor. \(tail)"
         }
-        return "Está en clase de «\(s.name)» (\(Self.range(s))), señor. Le abro Moodle, Q10 y GitHub."
+        return "Está en clase de «\(s.name)» (\(Self.range(s))), señor. \(tail)"
+    }
+
+    /// «Le abro Moodle, Q10 y GitHub.» · «Ya tiene Moodle, Q10 y GitHub abiertos.» · «Le abro Q10; ya tenía abiertos Moodle y GitHub.»
+    public static func openingText(alreadyOpen: [String]) -> String {
+        let all = ["Moodle", "Q10", "GitHub"]
+        let have = all.filter { alreadyOpen.contains($0) }
+        let need = all.filter { !alreadyOpen.contains($0) }
+        func join(_ xs: [String]) -> String { xs.count <= 1 ? (xs.first ?? "") : xs.dropLast().joined(separator: ", ") + " y " + xs.last! }
+        if have.isEmpty { return "Le abro \(join(need))." }
+        if need.isEmpty { return "Ya tiene \(join(have)) abiertos." }
+        return "Le abro \(join(need)); ya tenía \(have.count == 1 ? "abierto" : "abiertos") \(join(have))."
     }
 
     /// «Gestión de Proyectos de Software de 5:30 a 7:30 pm y Ética de 6 a 8 pm»

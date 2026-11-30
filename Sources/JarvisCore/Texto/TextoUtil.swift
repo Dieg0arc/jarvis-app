@@ -24,6 +24,11 @@ public func clockText(_ d: Date) -> String {
     return f.string(from: d)
 }
 
+/// La hora como se lee en pantalla, igual que en la columna de Jarvis: «6:45 am», «12 pm», «5:30 pm».
+public func clockText12(_ d: Date, calendar cal: Calendar = .current) -> String {
+    LifeBook.at(cal.component(.hour, from: d) * 60 + cal.component(.minute, from: d))
+}
+
 public func shortDay(_ d: Date) -> String {
     let f = DateFormatter()
     f.locale = Locale(identifier: "es_ES")

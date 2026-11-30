@@ -28,12 +28,12 @@ enum HomeSummary {
         if calendar.access == .denied { return ("Sin permiso", "Actívalo en Ajustes") }
         let timed = calendar.events.filter { !$0.allDay }.sorted { $0.start < $1.start }
         if let c = timed.first(where: { $0.start <= now && $0.end > now }) {
-            return ("Ahora: \(c.title)", "hasta las \(clockText(c.end))")
+            return ("Ahora: \(c.title)", "hasta las \(clockText12(c.end))")
         }
         if let n = timed.first(where: { $0.start > now }) {
             let mins = max(1, Int(n.start.timeIntervalSince(now) / 60))
             let when = mins < 60 ? "en \(mins) min" : "en \(mins / 60) h" + (mins % 60 > 0 ? " \(mins % 60) min" : "")
-            return ("Siguiente: \(n.title)", "\(clockText(n.start)) · \(when)")
+            return ("Siguiente: \(n.title)", "\(clockText12(n.start)) · \(when)")
         }
         return ("Nada más hoy", calendar.access == .granted ? "Agenda despejada" : "Leyendo calendario…")
     }

@@ -11,7 +11,7 @@ public enum ProposalStatus: Hashable {
 }
 
 public struct Proposal: Hashable {
-    public enum Kind: String, Hashable { case create, complete, update, expense, budget, event, removeEvent, importExpenses, savings, card }
+    public enum Kind: String, Hashable { case create, complete, update, expense, income, budget, event, removeEvent, importExpenses, savings, card, moveExpenses }
 
     public var kind: Kind
     public var rid: String = ""          // identificador de la tarea (complete / update)
@@ -34,6 +34,15 @@ public struct Proposal: Hashable {
     public var imports: [ExpenseDraft] = []
     public var cajitas: [Cajita] = []
     public var cardSummary: CardSummary? = nil
+    // «La 1, 2 y 3 son del 19» (moveExpenses): compras que cambian de día. Se aplica solo con tu clic.
+    public var moves: [ExpenseMove] = []
+
+    /// «Cambiar el día de N compras»: antes → después, para revisar. No toca la hora en que se anotaron.
+    public static func moveExpenses(_ moves: [ExpenseMove]) -> Proposal {
+        var p = Proposal(kind: .moveExpenses)
+        p.moves = moves
+        return p
+    }
 
     /// «Anotar N compras de la tarjeta»: la lista completa para revisar. `notes` lleva los avisos (en proceso, sin fecha, repetidas).
     public static func importExpenses(_ drafts: [ExpenseDraft], notes: String?) -> Proposal {
@@ -71,9 +80,21 @@ public struct Proposal: Hashable {
     }
 
     /// «Anotar gasto»: nada se guarda hasta que confirmes la tarjeta.
+    /// «Crear tarea» (con fecha opcional «yyyy-MM-dd HH:mm»): se escribe en Recordatorios solo cuando confirmes la tarjeta.
+    public static func newTask(list: String, title: String, due: String?) -> Proposal {
+        Proposal(kind: .create, list: list, title: title, due: due, priority: nil, notes: nil)
+    }
+
     public static func expense(_ d: ExpenseDraft) -> Proposal {
         var p = Proposal(kind: .expense)
         p.amount = d.amount; p.category = d.category.rawValue; p.note = d.note; p.expenseDate = d.date
+        return p
+    }
+
+    /// «Anotar ingreso»: plata que entró. Suma a la cajita «Mes» solo cuando confirmes la tarjeta.
+    public static func income(_ d: IncomeDraft) -> Proposal {
+        var p = Proposal(kind: .income)
+        p.amount = d.amount; p.note = d.note; p.expenseDate = d.date
         return p
     }
 
@@ -86,8 +107,8 @@ public struct Proposal: Hashable {
     /// La orden que entiende reminders_write.py. Solo la usa la app cuando confirmas.
     public var command: [String: Any] {
         switch kind {
-        case .expense, .budget, .event, .removeEvent, .importExpenses, .savings, .card:
-            return [:]       // no es una orden de Recordatorios: lo guarda GastoStore (gastos) o CalendarStore (evento) al confirmar
+        case .expense, .income, .budget, .event, .removeEvent, .importExpenses, .savings, .card, .moveExpenses:
+            return [:]     // no es una orden de Recordatorios: lo guarda GastoStore (gastos) o CalendarStore (evento) al confirmar
         case .create:
             var c: [String: Any] = ["action": "create", "list": list, "title": title ?? ""]
             if let due { c["due"] = due }
@@ -112,12 +133,14 @@ public struct Proposal: Hashable {
         case .complete: return "Marcar como completada"
         case .update: return "Editar tarea"
         case .expense: return "Anotar un gasto"
+        case .income: return "Anotar un ingreso"
         case .budget: return "Definir presupuesto mensual"
         case .event: return "Crear evento en el Calendario"
         case .removeEvent: return "Quitar del Calendario solo ese día"
         case .importExpenses: return "Anotar \(imports.count) compras de la tarjeta"
         case .savings: return "Anotar lo que tengo ahorrado"
         case .card: return "Anotar mi tarjeta de crédito"
+        case .moveExpenses: return moves.count == 1 ? "Cambiar el día de 1 compra" : "Cambiar el día de \(moves.count) compras"
         }
     }
 
@@ -142,6 +165,10 @@ public struct Proposal: Hashable {
         case .expense:
             out.append("\(Pesos.format(amount)) · \(category)")
             if !note.isEmpty { out.append("«\(note)»") }
+            if let d = expenseDate { out.append("Fecha: \(Proposal.day(d))") }
+        case .income:
+            out.append("+\(Pesos.format(amount)) · se suma a la cajita Mes")
+            if !note.isEmpty, note != "Ingreso" { out.append("«\(note)»") }
             if let d = expenseDate { out.append("Fecha: \(Proposal.day(d))") }
         case .budget:
             out.append("\(Pesos.format(amount)) al mes")
@@ -173,6 +200,12 @@ public struct Proposal: Hashable {
             for c in cajitas { out.append("\(c.name) · \(Pesos.format(Int(c.saldo.rounded())))") }
             out.append("Total ahorrado: \(Pesos.format(Int(cajitas.reduce(0) { $0 + $1.saldo }.rounded())))")
             if let n = notes, !n.isEmpty { out.append(n) }
+        case .moveExpenses:
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "es_ES")
+            f.dateFormat = "d 'de' MMM"
+            for m in moves { out.append("\(m.label) \(Pesos.format(m.amount)) · \(f.string(from: m.from)) → \(f.string(from: m.to))") }
+            out.append("Solo cambia el día; la hora en que se anotó no se toca.")
         case .card:
             if let c = cardSummary {
                 out.append("Debe \(Pesos.format(Int(c.deuda.rounded())))")

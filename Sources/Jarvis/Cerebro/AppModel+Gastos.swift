@@ -7,7 +7,16 @@ extension AppModel {
     ///  · «mi presupuesto es 1.800.000» → tarjeta «Definir presupuesto mensual» (igual).
     ///  · «¿cuánto he gastado este mes?» → lo contesta el código con lo anotado, sin modelo.
     /// Una pregunta nunca anota nada.
-    func handleExpenses(_ q: String, say: (String) -> Void) -> Bool {
+    /// `plainChat`: el router lo dejó como charla normal (ni tarea, ni app, ni evento…). Solo entonces se aplica la red de seguridad de la plata.
+    func handleExpenses(_ q: String, say: (String) -> Void, plainChat: Bool = false) -> Bool {
+        // «sé puntual» justo después de una respuesta de plata: la cifra sola, calculada por el código (antes se iba al modelo, que inventaba «720 dólares»).
+        let afterMoney = moneyFollowUp
+        moneyFollowUp = false
+        if afterMoney, DineroAnswers.asksShort(q) {
+            moneyFollowUp = true
+            if let d = disponible { say(Presupuesto.onlyValue(d)) } else { say("Todavía no sé cuánto tiene en su cajita de Mes, señor.") }
+            return true
+        }
         // «Mi tarjeta corta el 28, avísame dos días antes» / «hazme un recordatorio de la tarjeta como el de iCloud»: lo guarda Jarvis
         // al decirlo (es una orden tuya) y se repite todos los meses. Va ANTES de las respuestas: «mi fecha de corte es el 28» no es una pregunta.
         if awaitingCutDay {
@@ -18,6 +27,27 @@ extension AppModel {
         if awaitingPayday {
             awaitingPayday = false
             if let day = CardTalk.plainDay(q) { say(applyMoney(.setPayday(day))); return true }
+        }
+        // «La 1, 2 y 3 son del 19»: sobre la lista numerada que Jarvis acaba de mostrar. No cambia nada solo: sale una tarjeta (antes → después).
+        if !dateFixIds.isEmpty, let move = ExpenseDateFix.parseMove(q, now: Clock.now) {
+            if let msg = proposeDateMove(move) { say(msg) }
+            return true
+        }
+        // «Esas son del 19» sin decir cuáles: se pregunta (antes se iba al modelo, que decía «no puedo cambiar fechas»).
+        if !dateFixIds.isEmpty, ExpenseDateFix.looksLikeMove(q, now: Clock.now) {
+            say("¿Cuáles, señor? Dígame los números de la lista, por ejemplo: «la 1 y la 2 son del 19», o «todas son del 19».")
+            return true
+        }
+        // «Ya pagué mi suscripción de iCloud»: es un aviso, no una pregunta. Sale la tarjeta para anotarlo (con tu clic) y desde ahí ya no cuenta como pendiente.
+        if let life = liveLife, let paid = PaidSubscription.match(q, life: life, now: Clock.now) {
+            switch paid {
+            case .draft(let draft):
+                say("Claro, señor, anoto el pago de \(draft.note):")
+                chat.append(ChatMessage(role: .assistant, text: "", proposal: .expense(draft)))
+            case .needsPesos(let msg):
+                say(msg)
+            }
+            return true
         }
         // «Me pagan el 28» / «en la cajita de mes tengo 720 mil»: lo guarda Jarvis al decirlo y te cuenta cuánto puedes gastar.
         if let money = MoneyTalk.parse(q) {
@@ -39,8 +69,9 @@ extension AppModel {
             return true
         }
         // «¿Cuánto tengo en general?», «¿cuánto debo?», «¿cuánto tengo en metas?»: lo contesta el código con lo que anotaste.
-        if let answer = DineroAnswers.answer(q, book: dinero.book, now: Clock.now, gastos: gastos.book.gastos) {
+        if let answer = DineroAnswers.answer(q, book: dinero.book, now: Clock.now, gastos: gastos.book.gastos, ingresos: gastos.book.ingresos, life: liveLife) {
             if dinero.book.cobroDia == nil, answer.contains("qué día cobra") { awaitingPayday = true }
+            moneyFollowUp = true
             say(answer)
             return true
         }
@@ -52,15 +83,48 @@ extension AppModel {
             chat.append(ChatMessage(role: .assistant, text: "", proposal: .expense(draft)))
             return true
         }
+        // «Me dieron 36.000 pesos», «agrega un ingreso de 36.000»: tarjeta «Anotar un ingreso» (suma a la cajita Mes con tu clic).
+        if let income = ExpenseTalk.parseIncome(q, now: Clock.now) {
+            chat.append(ChatMessage(role: .assistant, text: "", proposal: .income(income)))
+            return true
+        }
         if let answer = ExpenseAnswers.answer(q, book: gastos.book, now: Clock.now) {
+            // Si pidió las compras de un día, quedan numeradas: tu próxima frase puede decir cuáles son de otro día.
+            if let day = ExpenseDateFix.askedDay(q, now: Clock.now) {
+                dateFixIds = ExpenseDateFix.listing(book: gastos.book, day: day, now: Clock.now).ids
+            }
             say(answer)
+            return true
+        }
+        // Habla de SU plata y ninguna regla la entendió: no se la dejo al modelo (inventa cifras y hasta dólares).
+        if plainChat, DineroAnswers.isAboutMyMoney(q) {
+            say("No estoy seguro de qué quiere saber de su plata, señor, y prefiero no inventar. Pruebe: «cuánta plata tengo disponible», «cuánto debo en la tarjeta», «cuánto tengo ahorrado» o «cuánto gasté este mes».")
             return true
         }
         return false
     }
 
+    /// «La 1, 2 y 3 son del 19»: arma la tarjeta con antes → después. Devuelve un texto solo si no hay tarjeta que mostrar.
+    private func proposeDateMove(_ m: ExpenseDateFix.Move) -> String? {
+        let ids = dateFixIds
+        let picked = m.all ? Array(1...max(ids.count, 1)) : m.numbers
+        if picked.contains(where: { $0 < 1 || $0 > ids.count }) {
+            return "Solo tengo \(ids.count) \(ids.count == 1 ? "compra" : "compras") en esa lista, señor. Dígame los números del 1 al \(ids.count)."
+        }
+        let cal = Calendar.current
+        var moves: [ExpenseMove] = []
+        for n in picked {
+            guard let g = gastos.book.gastos.first(where: { $0.id == ids[n - 1] }), !cal.isDate(g.diaReal, inSameDayAs: m.target) else { continue }
+            moves.append(ExpenseMove(id: g.id, label: g.nota.isEmpty ? g.categoria.lowercased() : g.nota, amount: g.monto, from: g.diaReal, to: m.target))
+        }
+        guard !moves.isEmpty else { return "Esas ya están en ese día, señor." }
+        dateFixIds = []
+        chat.append(ChatMessage(role: .assistant, text: "", proposal: .moveExpenses(moves)))
+        return nil
+    }
+
     /// Lo que puede gastar ahora (la cajita Mes − la tarjeta − lo gastado después, por día hasta el cobro). nil si falta la cajita de Mes.
-    var disponible: Disponible? { Presupuesto.calcular(book: dinero.book, gastos: gastos.book.gastos, now: Clock.now) }
+    var disponible: Disponible? { Presupuesto.calcular(book: dinero.book, gastos: gastos.book.gastos, ingresos: gastos.book.ingresos, now: Clock.now, life: liveLife) }
 
     /// «Me pagan el 28» / «en la cajita de mes tengo 720 mil»: se guarda al decirlo y se cuenta cuánto queda para gastar.
     func applyMoney(_ order: MoneyOrder) -> String {
@@ -109,10 +173,17 @@ extension AppModel {
             // Después de anotar un gasto, cuánto le queda para gastar hasta el cobro.
             if r.ok, let d = disponible { return (true, r.text + " · " + Presupuesto.short(d)) }
             return r
+        case .income:
+            let r = gastos.addIncome(IncomeDraft(amount: p.amount, note: p.note, date: p.expenseDate ?? Clock.now))
+            // Después de anotar plata que entró, cuánto puede gastar ahora.
+            if r.ok, let d = disponible { return (true, r.text + " · " + Presupuesto.short(d)) }
+            return r
         case .budget:
             return gastos.setBudget(p.amount)
         case .importExpenses:
             return gastos.addMany(p.imports)              // las compras de la tarjeta: con copia de seguridad y sin repetir
+        case .moveExpenses:
+            return gastos.moveDays(p.moves)               // cambia solo el DÍA de esas compras, con copia de seguridad, y solo con tu clic
         case .savings:
             return dinero.setCajitas(p.cajitas)
         case .card:

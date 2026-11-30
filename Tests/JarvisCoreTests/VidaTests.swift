@@ -67,6 +67,64 @@ struct CobrosTests {
         }
     }
 
+    @Test("si Moodle, Q10 o GitHub ya están abiertos, no se abren otra vez y el aviso lo dice")
+    func yaAbiertas() {
+        let tabs = ["https://virtual.unihumboldt.edu.co/course/view.php?id=7", "https://www.github.com/Dieg0arc/jarvis-app", "about:blank", ""]
+        #expect(TabMatch.isAlreadyOpen("https://virtual.unihumboldt.edu.co/my/co", tabs: tabs))   // otro curso del mismo Moodle
+        #expect(TabMatch.isAlreadyOpen("https://github.com/Dieg0arc", tabs: tabs))                // «www.» no cuenta
+        #expect(!TabMatch.isAlreadyOpen("https://site6.q10.com/", tabs: tabs))
+        #expect(!TabMatch.isAlreadyOpen("https://site6.q10.com/", tabs: []))
+        #expect(!TabMatch.isAlreadyOpen("no es una web", tabs: tabs))
+        #expect(TabMatch.parseTabList("https://a.com\n\n  https://b.com  \n") == ["https://a.com", "https://b.com"])
+
+        #expect(LifeBook.openingText(alreadyOpen: []) == "Le abro Moodle, Q10 y GitHub.")
+        #expect(LifeBook.openingText(alreadyOpen: ["Moodle", "Q10", "GitHub"]) == "Ya tiene Moodle, Q10 y GitHub abiertos.")
+        #expect(LifeBook.openingText(alreadyOpen: ["Moodle", "GitHub"]) == "Le abro Q10; ya tenía abiertos Moodle y GitHub.")
+        #expect(LifeBook.openingText(alreadyOpen: ["Q10"]) == "Le abro Moodle y GitHub; ya tenía abierto Q10.")
+    }
+
+    @Test("avisos del Mac: clase 10 min antes, corte, cobros y tareas, cada uno a su hora")
+    func avisosDelMac() {
+        let ahora = fecha(2026, 11, 29, 8)   // domingo 8 am
+        let dinero = DineroBook(tarjeta: CardSummary(deuda: 0, corteDia: 29, corteMes: 11), corte: CorteRecordatorio(dia: 29, avisoDias: 2))
+        let tareas = [TaskItem(title: "Entrega Power Bi", due: fecha(2026, 11, 30, 12), high: false, done: false, rid: "t1"),
+                      TaskItem(title: "Comprar shampoo", due: fecha(2026, 12, 2, 0), high: false, done: false, rid: "t2"),
+                      TaskItem(title: "Ya hecha", due: fecha(2026, 12, 1, 10), high: false, done: true, rid: "t3"),
+                      TaskItem(title: "Sin fecha", high: false, done: false, rid: "t4")]
+        let plan = NotificationPlan.build(now: ahora, life: libreta, dinero: dinero, gastos: [], tasks: tareas)
+        func aviso(_ id: String) -> PlannedNotice? { plan.first { $0.id == id } }
+
+        #expect(aviso("clase-20261130-Gestión de Proyectos de Software-17:30")?.fire == fecha(2026, 11, 30, 17, 20))
+        #expect(aviso("clase-20261130-Gestión de Proyectos de Software-17:30")?.title == "Clase en 10 minutos")
+        #expect(aviso("tarjeta-20261129-0")?.fire == fecha(2026, 11, 29, 9) && aviso("tarjeta-20261129-0")?.title == "Hoy corta su tarjeta")
+        #expect(aviso("tarjeta-20261129-2") == nil, "el aviso de hace 2 días ya pasó")
+        #expect(aviso("cobro-Spotify-20261201-2")?.fire == fecha(2026, 11, 29, 9))
+        #expect(aviso("cobro-Spotify-20261201-0")?.fire == fecha(2026, 12, 1, 9))
+        #expect(aviso("tarea-t1")?.fire == fecha(2026, 11, 30, 12))
+        #expect(aviso("tarea-t2")?.fire == fecha(2026, 12, 2, 9), "una tarea solo con día avisa a las 9 am")
+        #expect(aviso("tarea-t3") == nil && aviso("tarea-t4") == nil, "ni la hecha ni la que no tiene fecha")
+        #expect(plan.allSatisfy { $0.fire > ahora } && zip(plan, plan.dropFirst()).allSatisfy { $0.fire <= $1.fire }, "ordenados por hora")
+        #expect(Set(plan.map(\.id)).count == plan.count, "ningún aviso repetido")
+        #expect(plan.count <= NotificationPlan.maxPending)
+
+        // Si ya pagaste Spotify, no avisa de su cobro; el de SmartFit (sin pagar) sigue.
+        let pagado = [Gasto(fecha: fecha(2026, 11, 28, 10), monto: 24500, categoria: "Suscripciones", nota: "Spotify")]
+        let sinSpotify = NotificationPlan.build(now: ahora, life: libreta, dinero: dinero, gastos: pagado, tasks: [])
+        #expect(!sinSpotify.contains { $0.id.hasPrefix("cobro-Spotify") } && sinSpotify.contains { $0.id.hasPrefix("cobro-SmartFit") })
+        // Sin datos no hay avisos (ni se rompe).
+        #expect(NotificationPlan.build(now: ahora, life: nil, dinero: nil, gastos: [], tasks: []).isEmpty)
+    }
+
+    @Test("el recordatorio de la tarjeta de crédito es un cobro, no una tarea")
+    func tarjetaNoEsTarea() {
+        for t in ["Tarjeta Credito", "tarjeta de crédito", "Pagar tarjeta de credito", "  TARJETA CRÉDITO "] {
+            #expect(LifeBook.isCardCharge(title: t), "«\(t)» debía ser un cobro")
+        }
+        for t in ["Llamar al banco", "Comprar tarjeta de regalo", "Tarjeta de cumpleaños", ""] {
+            #expect(!LifeBook.isCardCharge(title: t), "«\(t)» es una tarea de verdad")
+        }
+    }
+
     @Test("dinero con puntos de miles")
     func dinero() {
         #expect(LifeBook.money(120000, "COP") == "$120.000" && LifeBook.money(900, "COP") == "$900")

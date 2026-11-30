@@ -38,7 +38,7 @@ struct FieldLabel: View {
 
 struct SheetBackground: View {
     var body: some View {
-        LinearGradient(colors: [Theme.bgTop, Theme.bgBottom], startPoint: .top, endPoint: .bottom)
+        AppBackground()
             .ignoresSafeArea()
     }
 }

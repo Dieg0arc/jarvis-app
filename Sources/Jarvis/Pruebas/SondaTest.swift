@@ -172,13 +172,28 @@ enum SondaTest {
         if let msg = m.chat.last { m.confirm(msg) }
         check(m.gastos.book.presupuesto == 1_800_000, "al confirmar queda el presupuesto de \(m.gastos.book.presupuesto.map(Pesos.format) ?? "—")")
 
+        print("\n== Ingresos: las dos frases de la captura de Diego ==")
+        for frase in ["oe agregue un ingreso de 36.000 pesos", "me dieron 36.000 pesos"] {
+            let antes = m.gastos.book.ingresos.count
+            r = decir(frase)
+            check(r.tarjeta?.kind == .income && r.tarjeta?.amount == 36_000, "«\(frase)» → tarjeta \(r.tarjeta?.lines ?? []) (texto: «\(r.texto)»)")
+            check(m.gastos.book.ingresos.count == antes, "con la tarjeta sin confirmar NO se guardó el ingreso")
+            if r.tarjeta?.kind == .income, let msg = m.chat.last {
+                if frase.hasPrefix("me dieron") { m.cancel(msg) } else { m.confirm(msg) }
+            }
+        }
+        check(m.gastos.book.ingresos.count == 1 && m.gastos.book.ingresos.first?.monto == 36_000, "confirmar guardó 1 ingreso de 36.000; cancelar no guardó nada (hay \(m.gastos.book.ingresos.count))")
+        check(m.gastos.book.gastos.count == 1, "el ingreso NO se mezcló con los gastos (siguen \(m.gastos.book.gastos.count))")
+        let permIng = (try? FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int) ?? 0
+        check(permIng == 0o600, "el archivo sigue siendo solo tuyo (permiso \(String(permIng, radix: 8)))")
+
         print("\n== Lo que NO es un gasto ==")
         r = decir("¿cuánto es mi presupuesto?")
         check(r.tarjeta == nil, "una pregunta nunca crea tarjeta")
         let tarjetas = m.chat.compactMap { $0.proposal }.count
-        check(tarjetas == 3, "en toda la prueba hubo \(tarjetas) tarjetas (esperadas: 3)")
+        check(tarjetas == 5, "en toda la prueba hubo \(tarjetas) tarjetas (esperadas: 5 = gasto, bus, presupuesto y 2 de ingreso)")
         let guardado = GastoBook.decode((try? Data(contentsOf: URL(fileURLWithPath: path))) ?? Data())
-        check(guardado?.gastos.count == 1 && guardado?.presupuesto == 1_800_000, "lo que quedó en el archivo coincide con lo confirmado")
+        check(guardado?.gastos.count == 1 && guardado?.ingresos.count == 1 && guardado?.presupuesto == 1_800_000, "lo que quedó en el archivo coincide con lo confirmado")
         try? FileManager.default.removeItem(atPath: path)
         print(bad == 0 ? "\nTODO BIEN: los gastos solo se guardan con tu clic" : "\nMAL: \(bad) comprobación(es) fallaron")
     }

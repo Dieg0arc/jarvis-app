@@ -136,6 +136,10 @@ extension AppModel {
             return
         }
         chat.append(ChatMessage(role: .assistant, text: ClaudeCode.chatText(project: project, result)))
+        let needsOK = !ClaudeCode.grantable(result).ok.isEmpty
+        Notifier.shared.notifyNow(
+            title: needsOK ? "Claude necesita su permiso en «\(project)»" : result.failed ? "Claude no pudo terminar en «\(project)»" : "Claude terminó en «\(project)»",
+            body: needsOK ? "Hay un comando esperando su sí en el chat de Jarvis." : "Mire el chat de Jarvis para ver qué hizo.")
         // Comandos que a Claude se le negaron y que SÍ se pueden autorizar: se muestran exactos y con tu sí sigue solo.
         let grant = ClaudeCode.grantable(result).ok
         if !grant.isEmpty {

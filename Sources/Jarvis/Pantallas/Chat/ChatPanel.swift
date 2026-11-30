@@ -35,10 +35,13 @@ struct ChatPanel: View {
     }
 
     /// Baja hasta el final con un pequeño retraso, para que el mensaje ya esté medido.
+    /// Se repite una segunda vez: un globo largo termina de medirse un instante después y, si no, queda a medias.
     private func scrollDown(_ proxy: ScrollViewProxy) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            withAnimation(.easeOut(duration: 0.2)) {
-                proxy.scrollTo("bottom", anchor: .bottom)
+        for delay in [0.08, 0.35] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                withAnimation(.easeOut(duration: 0.2)) {
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                }
             }
         }
     }
@@ -49,8 +52,8 @@ struct ChatPanel: View {
                 HStack(spacing: 12) {
                     // La neurona ya está fija a la izquierda: aquí solo un icono, como en Tareas y Agenda.
                     ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.green.opacity(0.16))
-                        Image(systemName: "bubble.left.and.bubble.right").jfont(15, .semibold).foregroundStyle(Theme.green)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.cyan.opacity(0.16))
+                        Image(systemName: "bubble.left.and.bubble.right").jfont(15, .semibold).foregroundStyle(Theme.cyan)
                     }
                     .frame(width: 34, height: 34)
                     .accessibilityHidden(true)
@@ -107,7 +110,8 @@ struct ChatPanel: View {
 
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(spacing: 10) {
+                        // VStack (no Lazy): con Lazy las alturas de los globos aún no pintados son un cálculo aproximado y el scroll no llegaba al final.
+                        VStack(spacing: 10) {
                             ForEach(chat) { m in
                                 Group {
                                     if m.proposal != nil {
@@ -132,9 +136,19 @@ struct ChatPanel: View {
                             Color.clear.frame(height: 1).id("bottom")
                         }
                         .padding(.horizontal, 20)
-                        .padding(.vertical, 6)
+                        .padding(.top, 14)
+                        .padding(.bottom, 14)
                     }
                     .defaultScrollAnchor(.bottom)
+                    // Borde suave arriba y abajo: el texto se desvanece en vez de cortarse en seco contra el encabezado y los chips.
+                    .mask(
+                        VStack(spacing: 0) {
+                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                            Rectangle().fill(.black)
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                        }
+                    )
+                    .onChange(of: chat.last?.id) { scrollDown(proxy) }
                     .onChange(of: chat.count) { scrollDown(proxy) }
                     .onChange(of: jarvis.thinking) { scrollDown(proxy) }
                 }

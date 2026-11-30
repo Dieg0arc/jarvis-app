@@ -14,8 +14,7 @@ struct DashCard<Content: View>: View {
         content
             .padding(padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Theme.surface))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(Theme.stroke, lineWidth: 1))
+            .glass()
             .hoverLift()
     }
 }
@@ -29,6 +28,10 @@ struct KPICard: View {
     var format: ((Double) -> String)? = nil
     let note: String
     var noteColor: Color = Theme.textDim
+    /// Color del número grande (rojo cuando la cajita ya no alcanza).
+    var valueColor: Color = Theme.text
+    /// Tamaño del número grande (por defecto 28; 20 si es compacto). El «protagonista» de una pantalla lo hace más grande.
+    var valueSize: CGFloat? = nil
     var compactValue = false
     @State private var counted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -49,10 +52,11 @@ struct KPICard: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(title).jfont(13).foregroundStyle(Theme.textDim).lineLimit(1)
                 valueText
-                    .jfont(compactValue ? 20 : 28, .medium)
-                    .foregroundStyle(Theme.text)
+                    .jfont(valueSize ?? (compactValue ? 20 : 28), .medium)
+                    .foregroundStyle(valueColor)
                     .lineLimit(compactValue ? 2 : 1)
                     .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: compactValue)   // el texto de 2 líneas pide su alto y no encoge la tarjeta
                 Spacer(minLength: 0)
                 Text(note).jfont(12).foregroundStyle(noteColor).lineLimit(2)
             }
@@ -71,6 +75,8 @@ struct KPICard: View {
 struct SpendChartCard: View {
     let stats: MonthStats
     let budget: Int?
+    /// Rayas verticales: el día de cobro y el de corte de la tarjeta.
+    var markers: [ChartMarker] = []
     /// 0 → 1: la gráfica se «dibuja» de izquierda a derecha al aparecer.
     @State private var reveal: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -78,22 +84,21 @@ struct SpendChartCard: View {
     private var hasData: Bool { stats.total > 0 }
 
     private var yMax: Double {
-        let top = [stats.total, stats.prevCumulative.last ?? 0, stats.projection, budget ?? 0].max() ?? 0
+        let top = [stats.total, stats.projection, budget ?? 0].max() ?? 0
         return max(Double(top) * 1.12, 100_000)
     }
 
     private var xTicks: [Int] {
         var t: Set<Int> = [1, stats.dayOfMonth, stats.daysInMonth]
-        if abs(10 - stats.dayOfMonth) > 3 { t.insert(10) }
-        if abs(20 - stats.dayOfMonth) > 3 && stats.daysInMonth > 24 { t.insert(20) }
+        if abs(15 - stats.dayOfMonth) > 3 { t.insert(15) }
         return t.sorted()
     }
 
     var body: some View {
         DashCard {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Gasto acumulado").jfont(16, .medium).foregroundStyle(Theme.text)
-                Text("este mes · punteada: el mes pasado · puntos: proyección")
+                Text("Gasto del mes, día a día").jfont(16, .medium).foregroundStyle(Theme.text)
+                Text("Barras: lo de cada día · línea: lo acumulado · puntos: a dónde llega al ritmo de hoy")
                     .jfont(12).foregroundStyle(Theme.textDim).lineLimit(1)
                 if hasData { chart.padding(.top, 8) } else { EmptyHint(text: "Cuando anote sus gastos aparecerá aquí cómo va el mes.\nDígame, por ejemplo: «gasté 38 mil en almuerzo».") }
             }
@@ -102,13 +107,22 @@ struct SpendChartCard: View {
 
     private var chart: some View {
         Chart {
-            if (stats.prevCumulative.last ?? 0) > 0 {
-                ForEach(Array(stats.prevCumulative.prefix(stats.daysInMonth).enumerated()), id: \.offset) { i, v in
-                    LineMark(x: .value("Día", i + 1), y: .value("Pesos", v), series: .value("Serie", "pasado"))
-                        .foregroundStyle(Theme.textDim)
-                        .lineStyle(StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
-                        .interpolationMethod(.monotone)
+            // Lo de cada día, en barras tenues al fondo.
+            ForEach(Array(stats.daily.enumerated()), id: \.offset) { i, v in
+                if v > 0 {
+                    BarMark(x: .value("Día", i + 1), y: .value("Pesos", v), width: .fixed(6))
+                        .foregroundStyle(Color.white.opacity(0.16))
+                        .cornerRadius(2)
                 }
+            }
+            // El día de cobro y el de corte de la tarjeta.
+            ForEach(markers.filter { $0.day >= 1 && $0.day <= stats.daysInMonth }, id: \.self) { m in
+                RuleMark(x: .value("Día", m.day))
+                    .foregroundStyle(Theme.cyan.opacity(0.55))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                    .annotation(position: .top, alignment: .trailing, spacing: 2) {
+                        Text(m.label).font(.system(size: 11)).foregroundStyle(Theme.cyan)
+                    }
             }
             if stats.dayOfMonth < stats.daysInMonth {
                 LineMark(x: .value("Día", stats.dayOfMonth), y: .value("Pesos", stats.total), series: .value("Serie", "proyeccion"))
@@ -208,49 +222,6 @@ struct CategoryCard: View {
                     }
                     .padding(.top, 8)
                     .onAppear { grown = true }
-                }
-            }
-        }
-    }
-}
-
-// MARK: Movimientos (módulo Gastos)
-
-struct MovementsCard: View {
-    let gastos: [Gasto]
-
-    private static let day: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "es_ES")
-        f.dateFormat = "EEE d MMM"
-        return f
-    }()
-
-    var body: some View {
-        DashCard {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Últimos movimientos").jfont(16, .medium).foregroundStyle(Theme.text)
-                if gastos.isEmpty {
-                    EmptyHint(text: "Todavía no hay movimientos.")
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(gastos.sorted { $0.fecha > $1.fecha }.prefix(5)) { g in
-                            HStack(spacing: 12) {
-                                Text(Self.day.string(from: g.fecha)).jfont(12).foregroundStyle(Theme.textDim).frame(width: 84, alignment: .leading)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(g.nota.isEmpty ? g.categoria : g.nota.prefix(1).uppercased() + g.nota.dropFirst())
-                                        .jfont(14).foregroundStyle(Theme.text).lineLimit(1)
-                                    if !g.nota.isEmpty { Text(g.categoria).jfont(11).foregroundStyle(Theme.textDim) }
-                                }
-                                Spacer(minLength: 8)
-                                Text(Pesos.format(g.monto)).jfont(14, .medium).foregroundStyle(Theme.text)
-                            }
-                            .frame(height: 40)
-                            .overlay(alignment: .top) { Rectangle().fill(Theme.stroke).frame(height: 1) }
-                            .accessibilityElement(children: .combine)
-                        }
-                    }
-                    .padding(.top, 6)
                 }
             }
         }

@@ -9,6 +9,11 @@ struct TaskRow: View {
     let writable: Bool
     let onComplete: () -> Void
     let onEdit: () -> Void
+    /// Pomodoro: si la tarea está marcada, y cómo marcarla/desmarcarla y empezarla (ver `PomodoroStore`).
+    var pomodoroMarked = false
+    var pomodoroRunning = false
+    var onToggleMark: (() -> Void)? = nil
+    var onStartPomodoro: (() -> Void)? = nil
     @State private var hover = false
 
     /// Una sola línea con prioridad, fecha y (si cabe) lista, para que no se parta ni se corte.
@@ -29,13 +34,17 @@ struct TaskRow: View {
     var body: some View {
         HStack(spacing: 12) {
             if writable {
-                Button(action: onComplete) {
-                    Image(systemName: hover ? "checkmark.circle" : "circle")
+                // Una tarea marcada como pomodoro: el círculo EMPIEZA el pomodoro (y la tarea se completa sola al terminarlo).
+                let startsPomodoro = pomodoroMarked && onStartPomodoro != nil
+                Button(action: startsPomodoro ? { if !pomodoroRunning { onStartPomodoro?() } } : onComplete) {
+                    Image(systemName: pomodoroRunning ? "timer.circle.fill"
+                          : startsPomodoro ? (hover ? "play.circle.fill" : "play.circle")
+                          : hover ? "checkmark.circle" : "circle")
                         .jfont(22, .light)
                         .foregroundStyle(color)
                 }
                 .buttonStyle(.plain)
-                .help("Marcar como completada")
+                .help(pomodoroRunning ? "Pomodoro en marcha: al terminarlo se completa" : startsPomodoro ? "Empezar el pomodoro (al terminarlo se completa)" : "Marcar como completada")
             } else {
                 Image(systemName: "lock.fill")
                     .jfont(15)
@@ -63,6 +72,18 @@ struct TaskRow: View {
                 }
             }
             Spacer(minLength: 6)
+            if let onToggleMark {
+                Button(action: onToggleMark) {
+                    Image(systemName: pomodoroMarked ? "timer.circle.fill" : "timer")
+                        .jfont(pomodoroMarked ? 18 : 13, .semibold)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.white.opacity(pomodoroMarked ? 0.14 : 0.08)))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Theme.text)
+                .opacity(pomodoroMarked || hover ? 1 : 0.35)
+                .help(pomodoroMarked ? "Quitar la marca de pomodoro" : "Marcar como tarea de pomodoro")
+            }
             if writable {
                 Button(action: onEdit) {
                     Image(systemName: "pencil")

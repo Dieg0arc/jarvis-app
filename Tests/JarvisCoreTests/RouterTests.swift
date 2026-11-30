@@ -21,6 +21,14 @@ struct RouterTests {
         }
     }
 
+    @Test("las frases para pasar compras de día llegan a Gastos (.chat), no se vuelven tarea ni evento")
+    func cambiarDiaDeCompras() {
+        for q in ["¿qué compras tengo del 20?", "la 1, 2 y 3 son del 19", "la primera y la segunda son de ayer", "todas son del 19", "pásalas al 19",
+                  "¿qué gasté ayer?", "¿ya anotaste los gastos de ayer?"] {
+            guard case .chat = ruta(q) else { Issue.record("«\(q)» debía quedarse en la charla (Gastos), salió \(ruta(q))"); continue }
+        }
+    }
+
     @Test("«trabajo» y «páginas» ya no abren nada (Diego las quitó)")
     func trabajoYPaginasYaNo() {
         for q in ["empecemos con trabajo", "abre trabajo", "vamos a trabajar", "abre las páginas", "empecemos con campañas web", "abre webture"] {

@@ -22,11 +22,14 @@ public struct DineroBook: Codable, Equatable {
     /// Cuándo se actualizaron por última vez las cajitas y la tarjeta: lo que gastes DESPUÉS se resta de lo disponible.
     public var cajitasAl: Date?
     public var tarjetaAl: Date?
+    /// Plata suelta en tus cuentas (la cuenta de Nu fuera de las cajitas, Davibank…): también se puede gastar, y se suma a la
+    /// cajita Mes al calcular lo disponible. nil = no se sabe (se cuenta solo la cajita Mes, como antes).
+    public var cuenta: Double?
 
     public init(tarjeta: CardSummary? = nil, cajitas: [Cajita] = [], actualizado: Date? = nil, corte: CorteRecordatorio? = nil,
-                cobroDia: Int? = nil, cajitasAl: Date? = nil, tarjetaAl: Date? = nil) {
+                cobroDia: Int? = nil, cajitasAl: Date? = nil, tarjetaAl: Date? = nil, cuenta: Double? = nil) {
         self.tarjeta = tarjeta; self.cajitas = cajitas; self.actualizado = actualizado; self.corte = corte
-        self.cobroDia = cobroDia; self.cajitasAl = cajitasAl; self.tarjetaAl = tarjetaAl
+        self.cobroDia = cobroDia; self.cajitasAl = cajitasAl; self.tarjetaAl = tarjetaAl; self.cuenta = cuenta
     }
 
     public var isEmpty: Bool { tarjeta == nil && cajitas.isEmpty && corte == nil && cobroDia == nil }
@@ -164,20 +167,79 @@ public enum DineroAnswers {
         return f.string(from: d)
     }
 
+    /// «presupuesto / máximo / tope / límite» + «hoy / por día / diario», o «lo máximo que puedo gastar». No toca «mi presupuesto mensual».
+    private static func asksDailyLimit(_ t: String) -> Bool {
+        if t.contains(" gastado ") || t.contains(" gaste ") || t.contains(" llevo ") { return false }   // eso es lo ya gastado, no lo que puede gastar
+        let limit = has(t, ["presupuesto", "maximo", "tope", "limite"])
+        let daily = has(t, ["hoy", "por dia", "diario", "al dia", "del dia", "de hoy", "para hoy"])
+        return (limit && daily) || (has(t, ["maximo"]) && t.contains(" gast"))
+    }
+
+    /// «cuánta plata me queda disponible», «cuánto me sobra», «qué me queda libre», «cuánto dinero tengo disponible»: lo que queda para gastar.
+    /// No toca el cupo de la tarjeta, lo ahorrado ni la deuda (esas tienen su propia respuesta).
+    private static func asksLeftOver(_ t: String) -> Bool {
+        func any(_ parts: [String]) -> Bool { parts.contains { t.contains($0) } }
+        if any([" cupo", " ahorr", " deuda", " tarjeta", " cajita", " metas "]) { return false }
+        // Con una letra mal escrita también vale («plara», «dinro»).
+        let typo = t.split(separator: " ").contains { w in ["plata", "dinero", "disponible"].contains { oneEditAway(String(w), $0) } }
+        let money = typo || any([" plata ", " dinero ", " disponible", " libre", " mes ", " hoy ", " gastar"])
+        let ask = any([" cuanto ", " cuanta ", " cual ", " que "])
+        let left = any([" me queda ", " me quedan ", " me sobra ", " me sobran ", " queda disponible", " tengo disponible", " tengo libre", " hay disponible"])
+        return money && ask && left
+    }
+
+    /// «sé puntual», «sé preciso», «más corto», «solo el valor»: pide la respuesta corta (solo vale como frase suelta, de pocas palabras).
+    public static func asksShort(_ text: String) -> Bool {
+        let t = fold(text)
+        guard t.split(separator: " ").count <= 6 else { return false }
+        return has(t, ["puntual", "preciso", "precisa", "concreto", "concreta", "breve", "corto", "corta", "resumido", "directo", "mas corto", "mas puntual",
+                       "sin rodeos", "solo el valor", "solo la cifra", "solo el numero", "solo dime el valor", "solo dime la cifra", "solo dime el numero"])
+    }
+
+    /// ¿Habla de SU plata («cuánto tengo», «mi saldo», «me queda plata»)? Así, si ninguna regla la entendió, no se le deja al modelo, que inventa cifras.
+    public static func isAboutMyMoney(_ text: String) -> Bool {
+        let t = fold(text)
+        let mine = has(t, ["mi", "mis", "tengo", "me", "debo", "gaste", "gastado", "queda", "quedan", "sobra"])
+        let money = has(t, ["plata", "dinero", "saldo", "disponible", "cajita", "cajitas", "presupuesto", "ahorro", "ahorros", "deuda", "tarjeta"])
+        return mine && money
+    }
+
+    /// ¿`a` es `b` con una letra de más, de menos o cambiada? (palabras de 5+ letras; las iguales cuentan.)
+    private static func oneEditAway(_ a: String, _ b: String) -> Bool {
+        let x = Array(a), y = Array(b)
+        guard x.count >= 5, abs(x.count - y.count) <= 1 else { return false }
+        var i = 0
+        while i < min(x.count, y.count), x[i] == y[i] { i += 1 }
+        if x.count == y.count { return i == x.count || x[(i + 1)...] == y[(i + 1)...] }
+        let (long, short) = x.count > y.count ? (x, y) : (y, x)
+        return long[(i + 1)...] == short[i...]
+    }
+
     private static let empty = "Todavía no me ha dicho cuánto tiene, señor. Arrástreme al chat las capturas de sus cajitas y de su tarjeta y las anoto."
 
     /// Respuestas con lo guardado, sin modelo. nil si la frase no pregunta por tu plata.
-    public static func answer(_ text: String, book: DineroBook, now: Date, gastos: [Gasto] = [], calendar cal: Calendar = .current) -> String? {
+    public static func answer(_ text: String, book: DineroBook, now: Date, gastos: [Gasto] = [], ingresos: [Ingreso] = [], calendar cal: Calendar = .current, life: LifeBook? = nil) -> String? {
         let t = fold(text)
         // «¿Cuánto puedo gastar hoy?», «¿cuánto tengo disponible?», «¿puedo gastar 80 mil?»: la cajita Mes menos la tarjeta, por día hasta el cobro.
         let spendQuestion = has(t, ["cuanto puedo gastar", "cuanto me puedo gastar", "cuanto tengo disponible", "cuanto tengo para gastar", "cuanto me queda para gastar",
                                     "cuanto me queda del mes", "cuanto gasto por dia", "plata disponible", "disponible para gastar", "cuanto me alcanza",
                                     "cuanta plata tengo disponible", "cuanta plata puedo gastar", "cuanto puedo gastar por dia", "cuanto tengo de disponible"])
+            // «¿cuál es mi presupuesto máximo para hoy?», «mi tope de hoy», «lo máximo que puedo gastar»: la misma pregunta con otras palabras.
+            || asksDailyLimit(t)
+            // «cuánta plata puedo gastarme hoy», «cuánto me puedo gastar»: cualquier forma de «puedo gastar» con «cuánto/cuánta».
+            || ((t.contains(" cuanto ") || t.contains(" cuanta ")) && (t.contains(" puedo gastar") || t.contains(" me puedo gastar")))
+            || asksLeftOver(t)
+        // «¿estás teniendo en cuenta todo lo que tengo que pagar?»: se contesta con lo que de verdad entra en la cuenta.
+        let asksWhatCounts = has(t, ["teniendo en cuenta", "tienes en cuenta", "tiene en cuenta", "estas contando", "estas sumando", "incluye", "incluyes", "estas incluyendo"])
+            && (t.contains(" pagar") || t.contains(" pagos") || t.contains(" suscripcion") || t.contains(" cobros") || t.contains(" gastos") || t.contains(" deudas"))
         let wantsToSpend = MoneyTalk.canSpend(text)
-        if spendQuestion || wantsToSpend != nil {
-            guard let d = Presupuesto.calcular(book: book, gastos: gastos, now: now, calendar: cal) else {
+        if spendQuestion || wantsToSpend != nil || asksWhatCounts {
+            guard let d = Presupuesto.calcular(book: book, gastos: gastos, ingresos: ingresos, now: now, calendar: cal, life: life) else {
                 return "Todavía no sé cuánto tiene en su cajita de Mes, señor. Dígame, por ejemplo: «en la cajita de mes tengo 720 mil»."
             }
+            if asksWhatCounts && wantsToSpend == nil { return Presupuesto.explain(d) }
+            // «cuánta plata tengo disponible, solo dime el valor»: una sola frase con la cifra.
+            if wantsToSpend == nil, t.contains(" solo "), has(t, ["valor", "cifra", "numero", "monto", "total", "cuanto"]) { return Presupuesto.onlyValue(d) }
             return wantsToSpend.map { Presupuesto.canSpend($0, d) } ?? Presupuesto.text(d)
         }
         let general = has(t, ["cuanto tengo en general", "cuanta plata tengo", "cuanto dinero tengo", "mi plata", "como estoy de plata", "como voy de plata",

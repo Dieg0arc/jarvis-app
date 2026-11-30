@@ -24,7 +24,7 @@ extension AppModel {
             if let t = tasks.tasks.first(where: { $0.rid == p.rid }) {
                 tasks.edit(t, command: p.command, onDone: finish)
             } else { finish(false, gone) }
-        case .expense, .budget, .importExpenses, .savings, .card:
+        case .expense, .income, .budget, .importExpenses, .savings, .card, .moveExpenses:
             let r = confirmExpense(p)       // gastos.json / dinero.json: solo se escriben aquí, con tu clic
             finish(r.ok, r.text)
         case .event:
@@ -70,6 +70,36 @@ extension AppModel {
                                   lastProject: UserDefaults.standard.string(forKey: Self.lastProjectKey),
                                   inspect: ProjectLauncher.inspect, now: now)
         func say(_ text: String) { chat.append(ChatMessage(role: .assistant, text: text)) }
+
+        // Pomodoro («empieza un pomodoro con…», «para el pomodoro», «cuánto falta»): lo hace el código, no el modelo, y nunca crea una tarea.
+        // Si Jarvis acaba de preguntar «¿cuánto tiempo tiene?», lo que contestes es el tiempo (o «no», y se cancela).
+        if let pending = pomodoro.pendingTask {
+            pomodoro.pendingTask = nil
+            if let minutes = PomodoroTalk.minutes(in: q, bareIsMinutes: true) {
+                let task = pending.isEmpty ? nil : pending
+                pomodoro.start(task: pending, taskID: numbered.first { $0.title == pending }?.id, minutes: minutes)
+                say(PomodoroTalk.started(task: task, minutes: minutes, now: Date()))
+                return
+            }
+            if PomodoroTalk.isCancel(q) { say(PomodoroTalk.cancelled); return }
+        }
+        if let cmd = PomodoroTalk.parse(q, among: numbered.map(\.title)) {
+            switch cmd {
+            case .start(let task, let minutes):
+                if let minutes {
+                    pomodoro.start(task: task ?? "", taskID: numbered.first { $0.title == task }?.id, minutes: minutes)
+                    say(PomodoroTalk.started(task: task, minutes: minutes, now: Date()))
+                } else {
+                    pomodoro.pendingTask = task ?? ""
+                    say(PomodoroTalk.askTime(task: task))
+                }
+            case .stop:
+                if pomodoro.session == nil { say(PomodoroTalk.none) } else { pomodoro.stop(); say(PomodoroTalk.stopped) }
+            case .status:
+                say(PomodoroTalk.status(pomodoro.session, now: Date()))
+            }
+            return
+        }
 
         // Controlar a Jarvis: no queda escrito en el chat.
         if case .control(let c) = route {
@@ -133,6 +163,13 @@ extension AppModel {
         // Después de abrir un proyecto: «¿quiere su playlist?» y luego «¿novedades de IA?».
         if handleProjectFollowUp(q, byVoice: byVoice, say: say) { return }
 
+        // «Quiero iniciar con el módulo de inversiones»: escogió con qué tarea suya empieza. Jarvis lo confirma (solo eso) y, si en la
+        // misma frase pidió otra cosa («y pon mi playlist»), eso sigue su camino. Si no pidió nada más, no se lo pasa al modelo (inventaba).
+        if let pick = StartPick.task(in: q, among: numbered.map(\.title)) {
+            say(StartPick.confirmation(pick))
+            if route == .chat { return }
+        }
+
         // Si acabo de preguntar «¿de IA o del gym?», lo que contestes se toma como la respuesta.
         if awaitingNewsKind {
             awaitingNewsKind = false
@@ -182,7 +219,7 @@ extension AppModel {
         case .teachProject, .openProject, .askProject, .askProjectName, .projectsInfo, .openApp, .openWeb, .dropped, .createEvent, .askEvent, .removeEvent, .runCommand, .syncRepos, .showClaude, .gluedPaths, .tellClaude, .claudeStatus, .claudeStop, .ultron, .news, .newsAsk: spendingRoute = true
         default: break
         }
-        if !spendingRoute, handleExpenses(q, say: say) { return }
+        if !spendingRoute, handleExpenses(q, say: say, plainChat: route == .chat) { return }
 
         // Tu libreta (suscripciones, clases, gimnasio): también la contesta el código. «Ejecuta universidad» no es una pregunta.
         var opensSomething = false
@@ -209,6 +246,22 @@ extension AppModel {
         // respuestas directas de arriba: «¿qué hora es?» o «¿qué tengo hoy?» las contesta Jarvis, no Claude.
         if claudeProgressAsked(q, route: route) { say(claudeStatus()); return }
         if handleClaudeReply(q, route: route, byVoice: byVoice, say: say) { return }
+
+        // El agente: lo que el código no entiende con certeza (charla, órdenes inusuales, «abre youtube»…) lo razona Claude con tu
+        // contexto. Si Claude no está disponible o no contesta algo legible, sigue el camino de antes (modelo local y frases).
+        if Self.agentOwns(route, text: q), agentAvailable {
+            let isOrder = route != .chat
+            let allow: Set<Proposal.Kind> = route == .taskOrder ? [.complete, .update] : [.create]
+            let history = chat.filter { !$0.text.isEmpty }
+            runAgent(q) { [self] in
+                guard jarvis.online, !jarvis.thinking else { say(Interprete.unavailable); return }
+                Task {
+                    if isOrder { await runOrder(q, numbered: numbered, focus: focus, allow: allow) }
+                    else { await runChat(q, history: history) }
+                }
+            }
+            return
+        }
 
         switch route {
         case .control:
@@ -267,7 +320,22 @@ extension AppModel {
                 chat.append(ChatMessage(role: .assistant, text: "", proposal: proposeEvent(draft)))
             }
         case .askEvent(let ask):
-            say(ask)
+            // Un mensaje largo (varios días y horas, como una lista de exámenes) no lo entienden las reglas locales: se lo lee Claude.
+            // Solo INTERPRETA (sin herramientas, solo ve este texto) y devuelve tarjetas; cada evento se crea SOLO con tu clic.
+            if Interprete.worthAsking(q) {
+                say("Un momento, señor, lo leo con Claude…")
+                Task { @MainActor in
+                    let reply = await InterpreteClaude.ask(Interprete.eventsPrompt(text: q, now: now))
+                    guard let reply else { say(Interprete.unavailable); return }
+                    let drafts = Interprete.parseEvents(reply, now: now)
+                    guard !drafts.isEmpty else { say(Interprete.couldNotRead); return }
+                    await calendar.load()                      // para avisar bien si algo se cruza
+                    say(Interprete.summary(drafts.count))
+                    for d in drafts { chat.append(ChatMessage(role: .assistant, text: "", proposal: proposeEvent(d))) }
+                }
+            } else {
+                say(ask)
+            }
         case .removeEvent(let request):
             // «Mañana no voy al gym»: tarjeta «Quitar solo ese día». Se quita SOLO con tu clic, y solo ese día (los demás no se tocan).
             Task { @MainActor in
@@ -311,7 +379,7 @@ extension AppModel {
     }
 
     /// Orden sobre tareas: el modelo solo traduce la frase a una propuesta, y nada se escribe hasta que confirmes la tarjeta.
-    private func runOrder(_ q: String, numbered: [TaskItem], focus: (number: Int, title: String)?, allow: Set<Proposal.Kind>) async {
+    func runOrder(_ q: String, numbered: [TaskItem], focus: (number: Int, title: String)?, allow: Set<Proposal.Kind>) async {
         guard !tasks.writable.isEmpty else {
             chat.append(ChatMessage(role: .assistant, text: "No hay ninguna lista habilitada para modificar tareas."))
             return
@@ -333,7 +401,7 @@ extension AppModel {
         }
     }
 
-    private func runChat(_ q: String, history: [ChatMessage]) async {
+    func runChat(_ q: String, history: [ChatMessage]) async {
         let now = Clock.now
         let slots = calendar.access == .granted ? FreeSlots.compute(events: calendar.events, day: now, now: now) : []
         // Tus tareas solo se le cuentan al modelo si la frase habla de tu día; si no, no las vuelca sin que se lo pidas.

@@ -42,8 +42,8 @@ final class TaskStore: ObservableObject {
     func load() {
         writable = Writer.writableLists()
         if let text = try? String(contentsOf: Config.vaultFile, encoding: .utf8) {
-            // Tus suscripciones son cobros (los cuida la libreta), no tareas: no entran en la lista ni en el resumen.
-            tasks = TaskParser.parse(text).filter { life?.isSubscription(title: $0.title) != true }
+            // Tus suscripciones y la tarjeta de crédito son cobros (los cuidan la libreta y Gastos), no tareas: no entran en la lista ni en el resumen.
+            tasks = TaskParser.parse(text).filter { life?.isSubscription(title: $0.title) != true && !LifeBook.isCardCharge(title: $0.title) }
             let attrs = try? FileManager.default.attributesOfItem(atPath: Config.vaultFile.path)
             lastUpdated = attrs?[.modificationDate] as? Date
         }

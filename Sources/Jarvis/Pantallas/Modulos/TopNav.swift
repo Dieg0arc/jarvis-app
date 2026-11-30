@@ -75,7 +75,7 @@ struct TopNav: View {
         }
         .padding(5)
         .background(Capsule().fill(Theme.surface))
-        .overlay(Capsule().stroke(Theme.stroke, lineWidth: 1))
+        .overlay(Capsule().strokeBorder(LinearGradient(colors: [Color.white.opacity(0.24), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom), lineWidth: 1))
     }
 
     private var mic: some View {

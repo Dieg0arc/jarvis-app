@@ -5,7 +5,10 @@ import JarvisCore
 
 struct TasksPanel: View {
     @ObservedObject var store: TaskStore
+    @ObservedObject var pomodoro: PomodoroStore
     @State private var editing: TaskItem?
+    /// La tarea a la que se le dio ▶︎ y se le está preguntando cuánto tiempo hay.
+    @State private var pomodoroFor: TaskItem?
     @State private var creating = false
 
     private var cal: Calendar { Calendar.current }
@@ -111,9 +114,9 @@ struct TasksPanel: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
                             section("Vencidas", Theme.red, overdue) { t in t.due.map { "venció el " + shortDay($0) } }
-                            section("Para hoy", Theme.amber, dueToday) { t in t.due.map { "a las " + clockText($0) } }
-                            section("Próximas", Theme.cyan, upcoming) { t in t.due.map { shortDay($0) } }
-                            section("Sin fecha", Theme.violet, undated) { _ in nil }
+                            section("Para hoy", Theme.cyan, dueToday) { t in t.due.map { "a las " + clockText12($0) } }
+                            section("Próximas", Theme.neutral, upcoming) { t in t.due.map { shortDay($0) } }
+                            section("Sin fecha", Theme.neutral, undated) { _ in nil }
                         }
                         .padding(.horizontal, 18)
                         .padding(.bottom, 18)
@@ -124,6 +127,7 @@ struct TasksPanel: View {
         }
         .overlay(alignment: .bottom) { toast }
         .sheet(item: $editing) { t in EditTaskSheet(task: t, store: store) }
+        .sheet(item: $pomodoroFor) { t in PomodoroTimeSheet(task: t) { minutes in pomodoro.start(task: t.title, taskID: t.id, minutes: minutes) } }
         .sheet(isPresented: $creating) { NewTaskSheet(store: store) }
         .frame(maxHeight: .infinity)
     }
@@ -150,7 +154,11 @@ struct TasksPanel: View {
                         listName: showLists ? item.list : nil,
                         writable: store.isWritable(item),
                         onComplete: { store.complete(item) },
-                        onEdit: { editing = item }
+                        onEdit: { editing = item },
+                        pomodoroMarked: pomodoro.isMarked(item),
+                        pomodoroRunning: pomodoro.isRunning(for: item),
+                        onToggleMark: { pomodoro.toggleMark(item) },
+                        onStartPomodoro: { pomodoroFor = item }
                     )
                 }
             }

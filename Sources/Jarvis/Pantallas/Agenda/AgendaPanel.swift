@@ -73,7 +73,7 @@ struct AgendaPanel: View {
     }
 
     private func header(now: Date, events: Int, freeMin: Int) -> some View {
-        PanelHeader(icon: "calendar", tint: Theme.violet, title: "Agenda", subtitle: subtitle(events: events, freeMin: freeMin)) {
+        PanelHeader(icon: "calendar", tint: Theme.cyan, title: "Agenda", subtitle: subtitle(events: events, freeMin: freeMin)) {
             HStack(spacing: 6) {
                 RoundedRectangle(cornerRadius: 3, style: .continuous)
                     .strokeBorder(Theme.cyan.opacity(0.8), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
@@ -168,7 +168,7 @@ struct AgendaPanel: View {
                                 .foregroundStyle(Theme.text)
                                 .lineLimit(1)
                             if h >= 40 {
-                                Text("\(clockText(e.start))–\(clockText(e.end))")
+                                Text("\(clockText12(e.start))–\(clockText12(e.end))")
                                     .jfont(11)
                                     .foregroundStyle(Theme.textDim)
                             }
@@ -190,7 +190,7 @@ struct AgendaPanel: View {
                                 .foregroundStyle(Theme.text)
                                 .lineLimit(1)
                             if h >= 34 {
-                                Text("\(clockText(b.start))–\(clockText(b.end))")
+                                Text("\(clockText12(b.start))–\(clockText12(b.end))")
                                     .jfont(11)
                                     .foregroundStyle(Theme.textDim)
                                     .lineLimit(1)
